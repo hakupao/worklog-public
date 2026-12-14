@@ -50,6 +50,9 @@ afterEach(async () => {
   // Unmount before the animate stub goes: setup.ts's cleanup runs after this hook, and a late frame from a
   // still-mounted chart called el.animate on a bare jsdom (CI 44307635864, unhandled TypeError).
   cleanup();
+  // …and drop rankDelay's queued frame too: setup.ts resets it only before the next test, so after a file's last
+  // test it fired on a bare jsdom (CI 49246773964, `el.animate is not a function` from ink/fx enter).
+  (await import("../src/motion/tokens")).__resetTokensForTests();
   (await import("../src/motion/langFade")).__resetLangFadeForTests();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
   delete (Element.prototype as unknown as { animate?: unknown }).animate;
