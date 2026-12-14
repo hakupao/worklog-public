@@ -18,6 +18,7 @@ import (
 	"github.com/hakupao/worklog/collector/internal/py/pyjson"
 	"github.com/hakupao/worklog/collector/internal/py/pytime"
 	"github.com/hakupao/worklog/collector/internal/rt"
+	"github.com/hakupao/worklog/collector/internal/week"
 )
 
 // Result is run_review's outcome: "exists" "stored" "no-data" "unreachable" "llm-failed" "rejected".
@@ -213,8 +214,9 @@ func grid(v pyjson.Value) ([7][24]num, bool) {
 
 // DigestRhythm is digest_rhythm: rhythm without the raw 7x24 heatmap, with a labelled time_of_day
 // digest set last (or in place, if rhythm already had one). A missing or malformed heatmap is just
-// dropped. The input is not changed.
-func DigestRhythm(rhythm *pyjson.Object, monday pytime.Date) *pyjson.Object {
+// dropped. The input is not changed. by_day runs Sunday first from sunday; the heatmap's rows stay
+// Monday = 0 as the server sends them, so entry i reads row (i+6)%7.
+func DigestRhythm(rhythm *pyjson.Object, sunday pytime.Date) *pyjson.Object {
 	out := pyjson.NewObject()
 	for _, k := range rhythm.Keys() {
 		if k != "heatmap" {
@@ -267,7 +269,8 @@ func DigestRhythm(rhythm *pyjson.Object, monday pytime.Date) *pyjson.Object {
 		}
 	}
 	byDay := []pyjson.Value{}
-	for d := range 7 {
+	for i := range 7 {
+		d := (i + 6) % 7    // heatmap row: Monday = 0
 		var ranges [][2]int // first and last hour of each run of consecutive hours with any work
 		for h := range 24 {
 			if positive(g[d][h]) {
@@ -283,7 +286,7 @@ func DigestRhythm(rhythm *pyjson.Object, monday pytime.Date) *pyjson.Object {
 			labels = append(labels, hourLabel(r[0], r[1]+1))
 		}
 		o := pyjson.NewObject()
-		o.Set("date", monday.AddDays(d).String())
+		o.Set("date", sunday.AddDays(i).String())
 		o.Set("weekday", "周"+weekdays[d])
 		o.Set("session_minutes", roundInt(pySum(g[d][:])))
 		o.Set("work_ranges", labels)
@@ -298,6 +301,8 @@ func DigestRhythm(rhythm *pyjson.Object, monday pytime.Date) *pyjson.Object {
 	return out
 }
 
+// isoWeek stays plain ISO: WeekBounds checks a key against the ISO week of its Monday, which is
+// how a Sunday-first week is named.
 func isoWeek(d pytime.Date) string {
 	y, w := time.Date(d.Y, d.M, d.D, 0, 0, 0, 0, time.UTC).ISOWeek()
 	return fmt.Sprintf("%d-W%02d", y, w)
@@ -305,38 +310,41 @@ func isoWeek(d pytime.Date) string {
 
 func toDate(t time.Time) pytime.Date { return pytime.Date{Y: t.Year(), M: t.Month(), D: t.Day()} }
 
-// PreviousWeek is the Tokyo ISO week before the one now falls in, with its Monday and Sunday.
-func PreviousWeek(now time.Time) (week string, mon, sun pytime.Date) {
+// weekOf is week.Of under a name Run's week parameter does not shadow.
+var weekOf = week.Of
+
+// PreviousWeek is the Tokyo week (Sunday to Saturday) before the one now falls in, with its Sunday
+// and Saturday.
+func PreviousWeek(now time.Time) (key string, sun, sat pytime.Date) {
 	today := now.In(jst)
-	weekday := (int(today.Weekday()) + 6) % 7 // Monday = 0
-	mon = toDate(today).AddDays(-(weekday + 7))
-	return isoWeek(mon), mon, mon.AddDays(6)
+	sun = toDate(today).AddDays(-(int(today.Weekday()) + 7)) // Weekday: Sunday = 0
+	return week.Of(sun), sun, sun.AddDays(6)
 }
 
 var weekRe = regexp.MustCompile(`^([0-9]+)-W([0-9]+)$`)
 
-// WeekBounds is week_bounds: the Monday and Sunday of "YYYY-Wnn" (date.fromisocalendar's checks).
-// Only ASCII digits are accepted around "-W" (spec §6 D6).
-func WeekBounds(week string) (mon, sun pytime.Date, err error) {
+// WeekBounds is week_bounds: the Sunday and Saturday of "YYYY-Wnn", the week whose Monday is that
+// ISO week's (date.fromisocalendar's checks). Only ASCII digits are accepted around "-W" (spec §6 D6).
+func WeekBounds(week string) (sun, sat pytime.Date, err error) {
 	m := weekRe.FindStringSubmatch(week)
 	if m == nil {
-		return mon, sun, fmt.Errorf("invalid ISO week %q", week)
+		return sun, sat, fmt.Errorf("invalid ISO week %q", week)
 	}
 	year, err1 := strconv.Atoi(m[1])
 	num, err2 := strconv.Atoi(m[2])
 	if err1 != nil || year < 1 || year > 9999 {
-		return mon, sun, fmt.Errorf("Year is out of range: %s", m[1])
+		return sun, sat, fmt.Errorf("Year is out of range: %s", m[1])
 	}
 	if err2 != nil || num < 1 || num > 53 {
-		return mon, sun, fmt.Errorf("Invalid week: %s", m[2])
+		return sun, sat, fmt.Errorf("Invalid week: %s", m[2])
 	}
 	jan4 := time.Date(year, 1, 4, 0, 0, 0, 0, time.UTC)
-	first := toDate(jan4).AddDays(-((int(jan4.Weekday()) + 6) % 7))
-	mon = first.AddDays((num - 1) * 7)
+	first := toDate(jan4).AddDays(-((int(jan4.Weekday()) + 6) % 7)) // ISO Monday of week 1: the key is validated as an ISO week
+	mon := first.AddDays((num - 1) * 7)
 	if isoWeek(mon) != fmt.Sprintf("%d-W%02d", year, num) { // week 53 of a 52-week year
-		return pytime.Date{}, sun, fmt.Errorf("Invalid week: %d", num)
+		return pytime.Date{}, sat, fmt.Errorf("Invalid week: %d", num)
 	}
-	return mon, mon.AddDays(6), nil
+	return mon.AddDays(-1), mon.AddDays(5), nil
 }
 
 // BuildPrompt is build_prompt: the week, the statistics (indent=1, unescaped), last week's review
@@ -363,7 +371,7 @@ func with(o *pyjson.Object, k string, v pyjson.Value) *pyjson.Object {
 
 // prepare drops hints[].params (they only feed the web page's hint text) and swaps the heatmap
 // for its digest, on copies: the model and stats_json see the same statistics.
-func prepare(stats *pyjson.Object, monday pytime.Date) *pyjson.Object {
+func prepare(stats *pyjson.Object, sunday pytime.Date) *pyjson.Object {
 	if hints, ok := get(stats, "hints").([]pyjson.Value); ok {
 		out := make([]pyjson.Value, len(hints))
 		for i, h := range hints {
@@ -382,7 +390,7 @@ func prepare(stats *pyjson.Object, monday pytime.Date) *pyjson.Object {
 		stats = with(stats, "hints", out)
 	}
 	if rhythm, ok := get(stats, "rhythm").(*pyjson.Object); ok {
-		stats = with(stats, "rhythm", DigestRhythm(rhythm, monday))
+		stats = with(stats, "rhythm", DigestRhythm(rhythm, sunday))
 	}
 	return stats
 }
@@ -396,12 +404,12 @@ func get(o *pyjson.Object, k string) pyjson.Value {
 // shapes Python's code raises on (a truthy non-dict overview, a truthy non-str last review text,
 // a heatmap total that round() cannot take) panic with Python's message.
 func Run(cfg *config.Config, c Client, week string, force bool, r llm.Runner, now time.Time) Result {
-	var mon, sun pytime.Date
+	var sun, sat pytime.Date
 	if week == "" {
-		week, mon, sun = PreviousWeek(now)
+		week, sun, sat = PreviousWeek(now)
 	} else {
 		var err error
-		if mon, sun, err = WeekBounds(week); err != nil {
+		if sun, sat, err = WeekBounds(week); err != nil {
 			panic(err)
 		}
 	}
@@ -410,11 +418,11 @@ func Run(cfg *config.Config, c Client, week string, force bool, r llm.Runner, no
 	} else if lk == api.Found && !force {
 		return "exists"
 	}
-	stats, ok := c.Dashboard(mon, sun)
+	stats, ok := c.Dashboard(sun, sat)
 	if !ok {
 		return "unreachable"
 	}
-	stats = prepare(stats, mon)
+	stats = prepare(stats, sun)
 	overview := pyjson.NewObject()
 	if v := get(stats, "overview"); pyjson.Truthy(v) {
 		o, ok := v.(*pyjson.Object)
@@ -427,7 +435,7 @@ func Run(cfg *config.Config, c Client, week string, force bool, r llm.Runner, no
 		return "no-data"
 	}
 	var previous *string
-	if prev, lk := c.Review(isoWeek(mon.AddDays(-7))); lk == api.Found {
+	if prev, lk := c.Review(weekOf(sun.AddDays(-7))); lk == api.Found {
 		if v := get(prev, "text"); pyjson.Truthy(v) {
 			s, ok := v.(string)
 			if !ok {

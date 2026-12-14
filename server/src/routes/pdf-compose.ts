@@ -2,6 +2,9 @@
 // otherwise read "pdf" as a template.
 import Anthropic from "@anthropic-ai/sdk";
 import type { Context, Hono } from "hono";
+import { deferOf } from "../diag/events";
+import { diagIdOf, noteDiagError } from "../diag/middleware";
+import { recordableError, redactedError, withOp, type Op } from "../diag/op";
 import type { AppEnv, Env } from "../env";
 import { LANGS, isLang, type Lang } from "../i18n/langs";
 import { localize } from "../i18n/store";
@@ -140,6 +143,15 @@ export async function retranslate(db: D1Database, client: Anthropic, week: strin
   await writeTranslated(db, week, editedAt, out);
 }
 
+/** Ends a generation with this response. The message and stack are what the logs and diagnostics get: never a
+ *  reply's or a 案件's text (design 2026-11-02 §4.5), though the response's `reason` stays what it has always been. */
+class ComposeFailure extends Error {
+  constructor(readonly body: { error: string; reason?: string | null }, readonly status: 500 | 502, recorded: string, stack?: string) {
+    super(recorded);
+    if (stack) this.stack = stack;
+  }
+}
+
 export function registerCompose(r: Hono<AppEnv>): void {
   r.get("/:week/pdf/compose", async (c) => {
     const week = c.req.param("week"), lang = langQ(c);
@@ -170,7 +182,10 @@ export function registerCompose(r: Hono<AppEnv>): void {
     if (!lang) return c.json({ error: "invalid lang" }, 400);
     if (!reportWeekRange(week)) return c.json({ error: "invalid week" }, 400);
     const client = composeDeps.client(c.env);
-    if (!client) return c.json({ error: "generation unavailable" }, 503);
+    if (!client) {
+      noteDiagError(c, "generation unavailable");
+      return c.json({ error: "generation unavailable" }, 503);
+    }
     const loaded = (await loadInputs(db, week))!;
     const worked = workedOf(loaded.data, LABELS.ja.unassigned);
     const row = await loadRow(db, week);
@@ -180,8 +195,10 @@ export function registerCompose(r: Hono<AppEnv>): void {
     const lockedAt = new Date(composeDeps.now());
     if (!(await takeLock(db, week, items, lockedAt))) return c.json({ error: "generating" }, 409);
     let written = false;
-    try {
-      const names = await namesOf(db, worked);
+    // The last error out of a model call: a reply or prompt may be in its text, unlike one from prepare or store.
+    let modelError: unknown;
+    const run = async (op: Op): Promise<Response> => {
+      const names = await op.step("prepare", () => namesOf(db, worked));
       const hidden = new Set(items.filter((i) => i.mode === "hide").map((i) => i.id));
       const nm = (ids: Iterable<string>) => [...ids].flatMap((id) => (names[id] ? Object.values(names[id]) : []));
       const hiddenNames = nm(hidden), allowedNames = nm(items.filter((i) => i.mode !== "hide").map((i) => i.id));
@@ -194,8 +211,9 @@ export function registerCompose(r: Hono<AppEnv>): void {
       const owned = new Set(items.filter((i) => i.mode !== "hide" && i.id !== UNASSIGNED).map((i) => i.id));
       const leak = mentionsHidden(unownedText(ctx, owned, dates), hiddenNames, allowedNames);
       if (leak !== null) {
-        console.error("[compose] hidden leak: a hidden 案件's name is in the prompt; not sent", week, leak);
-        return c.json({ error: "hidden leak" }, 500);
+        const recorded = `hidden leak (${leak.length} chars)`;
+        console.error("[compose] hidden leak: a hidden 案件's name is in the prompt; not sent", week, recorded);
+        throw new ComposeFailure({ error: "hidden leak" }, 500, recorded);
       }
       // A reply that does not follow the selection, or whose assembled summary has a line over FIT_CAP, is logged
       // (reason + reply) and asked for once more with the same prompt — only within RETRY_BEFORE_MS of the lock. A
@@ -209,18 +227,19 @@ export function registerCompose(r: Hono<AppEnv>): void {
         const long = longLine(assembleText(draft, folded, names), folded, names);
         return { draft, reason: long, valid: true };
       };
+      const call = (step: string) => op.step(step, () => attempt().catch((e) => { modelError = e; throw e; }));
       const replyLen = (d: ComposeDraft) => JSON.stringify(d).length;
-      let a = await attempt();
+      let a = await call("model");
       if (a.reason) {
         if (composeDeps.now() - lockedAt.getTime() < RETRY_BEFORE_MS) {
           console.error("[compose] reply failed the check; retrying once", week, a.reason, "reply length", replyLen(a.draft));
           // A retry that throws (bad JSON, a missing day, a timeout) must not lose a first reply that was only too long.
           let b: Awaited<ReturnType<typeof attempt>> | null = null;
           try {
-            b = await attempt();
+            b = await call("retry");
           } catch (e) {
             if (!a.valid) throw e;
-            console.error("[compose] the retry threw; degrading the first reply", week, String(e).slice(0, 200));
+            console.error("[compose] the retry threw; degrading the first reply", week, redactedError(e).message);
           }
           if (b?.reason) console.error("[compose] the retry failed the check too", week, b.reason, "reply length", replyLen(b.draft));
           if (b && (b.valid || !a.valid)) a = b;   // the retry, unless it broke a reply that was only too long
@@ -228,20 +247,38 @@ export function registerCompose(r: Hono<AppEnv>): void {
           console.error("[compose] reply failed the check; too late to retry", week, a.reason, "reply length", replyLen(a.draft));
         }
       }
-      if (!a.valid) return c.json({ error: "generate failed", reason: a.reason }, 502);
+      if (!a.valid) {
+        // The reason names a check and a 案件 id; only the check is recorded.
+        const reason = a.reason ?? "";
+        throw new ComposeFailure({ error: "generate failed", reason: a.reason }, 502, `reply failed the check: ${reason.split(":")[0]} (${reason.length} chars)`);
+      }
       const fitted = fitToCap(a.draft, folded, names);
       for (const n of fitted.notes) console.error("[compose] degraded to fit the PDF", week, n);
       const text = fitted.text;
       // Hashed before hiding: composeView compares against the full week's inputs.
       const inputsHash = await inputsHashOf(loaded.inputs);
       // A lock taken over meanwhile (this request outlived LOCK_MS) is the newer request's: write nothing.
-      if (!(await writeGenerated(db, week, { text, selHash: await selectionHash(items), inputsHash, model: MODEL },
-        new Date().toISOString(), lockedAt.toISOString()))) return c.json({ error: "generating" }, 409);
+      const stored = await op.step("store", async () => writeGenerated(db, week, { text, selHash: await selectionHash(items), inputsHash, model: MODEL },
+        new Date().toISOString(), lockedAt.toISOString()));
+      if (!stored) {
+        op.note({ lost_lock: true });
+        return c.json({ error: "generating" }, 409);
+      }
       written = true;
       return c.json((await composeView(db, week, lang, inputsHash))!);
+    };
+    const opts = { id: diagIdOf(c), name: "compose.generate", context: { week, model: MODEL }, announce: true };
+    try {
+      return await withOp(c.env, deferOf(c), opts, (op) => run(op).catch((e) => {
+        if (e instanceof ComposeFailure) throw e;
+        const safe = recordableError(e, e === modelError);
+        console.error("[compose] generate failed", week, safe.stack);
+        throw new ComposeFailure({ error: "generate failed", reason: String(e).slice(0, 200) }, 502, safe.message, safe.stack);
+      }));
     } catch (e) {
-      console.error("[compose] generate failed", week, e);
-      return c.json({ error: "generate failed", reason: String(e).slice(0, 200) }, 502);
+      if (!(e instanceof ComposeFailure)) throw e;
+      noteDiagError(c, e);
+      return c.json(e.body, e.status);
     } finally {
       if (!written) await releaseLock(db, week, lockedAt.toISOString());
     }

@@ -37,7 +37,7 @@ const page = (hash: string, lang?: Lang) => {
 };
 const wk = (c: Element) => c.querySelector(".rp-dg")!;
 const dayRowEl = (c: Element) => c.querySelector(".rp-days .dgr")!;
-const toasts = () => [...document.querySelectorAll(".toast")].map((e) => (e.textContent ?? "").replace(/✕$/, ""));
+const toasts = () => [...document.querySelectorAll(".ov-toast")].map((e) => e.querySelector(".m")?.textContent ?? "");
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(J("2026-10-02 14:20"))); localStorage.clear(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); applyWorld("ura"); window.location.hash = ""; localStorage.clear(); });

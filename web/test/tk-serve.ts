@@ -67,7 +67,7 @@ export function tkServer(o: { tasks?: Task[]; sessions?: Session[]; notes?: Note
       return json(raw);
     }
     if (url.startsWith("/api/machines")) return json([machine("macmini", "2026-10-02 14:12")]);
-    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W40", "2026-09-28", db.sessions, db.notes, url.includes("include_hidden=1")));
+    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W40", "2026-09-27", db.sessions, db.notes, url.includes("include_hidden=1")));
     if (url === "/api/tasks/totals") return json(db.tasks.map((t) => ({ id: t.id, total_minutes: detail(t.id).total_minutes, last_date: null })));
     if (url.startsWith("/api/tasks/")) return db.tasks.some((t) => t.id === id) ? json(detail(id)) : json({ error: "not found" }, 404);
     if (url.startsWith("/api/tasks")) return json(db.tasks);

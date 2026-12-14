@@ -1,4 +1,4 @@
-import { daysBetween, isoWeekOf, jstDate, jstClock } from "../jst";
+import { daysBetween, weekOf, jstDate, jstClock } from "../jst";
 import { splitRequesters } from "../requesters";
 import { splitPieces, type MinutePiece } from "../split";
 import { datesIn, type Range } from "./range";
@@ -96,14 +96,14 @@ export function timeStats(i: DashInput, r: Range): TimeStats {
   const byProject = new Map<string, number>(), byRequester = new Map<string, number>(), byTask = new Map<string, number>();
   const weekly = new Map<string, Map<string, number>>();
   for (const d of datesIn(r)) {
-    const w = isoWeekOf(d);
+    const w = weekOf(d);
     if (!weekly.has(w)) weekly.set(w, new Map());
   }
   let unlinked = 0, unlinkedNotes = 0;
   const record = (taskId: string | null, date: string, minutes: number, fromNote = false) => {
     const t = taskId === null ? undefined : tasks.get(taskId);
     const projectKey = t ? t.project || NO_PROJECT : UNLINKED;
-    add(weekly.get(isoWeekOf(date))!, projectKey, minutes);
+    add(weekly.get(weekOf(date))!, projectKey, minutes);
     if (!t) { unlinked += minutes; if (fromNote) unlinkedNotes += minutes; return; }
     add(byProject, projectKey, minutes);
     for (const [name, share] of requesterShares(t)) add(byRequester, name, minutes * share);
@@ -204,11 +204,34 @@ export const FOCUS_BUCKETS: { bucket: string; below: number }[] = [
 
 const ratio = (num: number, den: number) => (den > 0 ? num / den : null);
 
+/** Tokens and cost per Tokyo day, by the same rule as overview(): a session's figures follow its
+ *  minutes, so a day's weight is that day's piece minutes over the session's total (a zero-minute
+ *  session goes wholly to its start day). One pass over the shares, so the days add up to overview()
+ *  within rounding. A day is partial when a session with time on it has no tokens or no full price. */
+function dailyUsage(shares: Share[], r: Range): AiStats["daily"] {
+  const days = new Map(datesIn(r).map((date) => [date, { tokens: 0, cost: 0, partial: false }]));
+  for (const { s, pieces } of shares) {
+    const onDay = new Map<string, number>();
+    if (s.minutes > 0) for (const p of pieces) onDay.set(p.date, (onDay.get(p.date) ?? 0) + p.minutes / s.minutes);
+    else onDay.set(sessionDate(s), 1);
+    for (const [date, weight] of onDay) {
+      const day = days.get(date);
+      if (!day || weight <= 0) continue;
+      if (s.tokens === null) { day.partial = true; continue; }
+      day.tokens += tokenTotal(s.tokens.by_model) * weight;
+      if (s.tokens.cost_usd !== null) day.cost += s.tokens.cost_usd * weight;
+      if (s.tokens.cost_usd === null || s.tokens.cost_partial) day.partial = true;
+    }
+  }
+  return [...days].map(([date, d]) => ({ date, tokens: Math.round(d.tokens), cost_usd: round(d.cost, 4), cost_partial: d.partial }));
+}
+
 export function aiStats(i: DashInput, r: Range): AiStats {
   const tasks = taskMap(i);
   const shares = sharesIn(i, r);
   const models = new Map<string, { input: number; output: number; cache_read: number; cache_write: number }>();
   const agents = new Map<string, { sessions: number; minutes: number; cost_usd: number; priced: boolean; unpriced: boolean }>();
+  const machines = new Map<string, { sessions: number; minutes: number; cost_usd: number; priced: boolean; unpriced: boolean }>();
   const taskCost = new Map<string, { cost_usd: number; cost_partial: boolean; minutes: number }>();
   let all = 0, sub = 0, cacheRead = 0, inputSide = 0, pricedCost = 0, pricedMinutes = 0, uncollected = 0;
 
@@ -217,6 +240,9 @@ export function aiStats(i: DashInput, r: Range): AiStats {
     const agent = agents.get(s.agent) ?? { sessions: 0, minutes: 0, cost_usd: 0, priced: false, unpriced: false };
     agent.sessions += 1; agent.minutes += minutes;
     agents.set(s.agent, agent);
+    const machine = machines.get(s.machine) ?? { sessions: 0, minutes: 0, cost_usd: 0, priced: false, unpriced: false };
+    machine.sessions += 1; machine.minutes += minutes;
+    machines.set(s.machine, machine);
     if (s.tokens === null) { uncollected += 1; continue; }
     for (const [model, c] of Object.entries(s.tokens.by_model)) {
       const m = models.get(model) ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 };
@@ -229,8 +255,8 @@ export function aiStats(i: DashInput, r: Range): AiStats {
     all += tokenTotal(s.tokens.by_model) * weight;
     sub += tokenTotal(s.tokens.subagent) * weight;
     const cost = s.tokens.cost_usd === null ? null : s.tokens.cost_usd * weight;
-    if (cost !== null) { agent.cost_usd += cost; agent.priced = true; pricedCost += cost; pricedMinutes += minutes; }
-    if (cost === null || s.tokens.cost_partial) agent.unpriced = true;
+    if (cost !== null) { agent.cost_usd += cost; agent.priced = true; machine.priced = true; machine.cost_usd += cost; pricedCost += cost; pricedMinutes += minutes; }
+    if (cost === null || s.tokens.cost_partial) { agent.unpriced = true; machine.unpriced = true; }
     if (s.task_id !== null && tasks.has(s.task_id)) {
       const t = taskCost.get(s.task_id) ?? { cost_usd: 0, cost_partial: false, minutes: 0 };
       t.cost_usd += cost ?? 0; t.minutes += minutes;
@@ -250,6 +276,12 @@ export function aiStats(i: DashInput, r: Range): AiStats {
       cost_usd: a.priced ? round(a.cost_usd, 4) : null,
       cost_partial: a.priced && a.unpriced,
     })).sort((a, b) => a.agent.localeCompare(b.agent)),
+    by_machine: [...machines].map(([machine, m]) => ({
+      machine, sessions: m.sessions, minutes: m.minutes,
+      cost_usd: m.priced ? round(m.cost_usd, 4) : null,
+      cost_partial: m.priced && m.unpriced,
+    })).sort((a, b) => a.machine.localeCompare(b.machine)),
+    daily: dailyUsage(shares, r),
     subagent_share: ratio(sub, all),
     cost_per_hour: pricedCost > 0 ? ratio(pricedCost, pricedMinutes / 60) : null,
     cache_hit_rate: ratio(cacheRead, inputSide),

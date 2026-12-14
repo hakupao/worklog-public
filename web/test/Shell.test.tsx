@@ -114,12 +114,19 @@ describe("Shell", () => {
     expect(setLang).toHaveBeenCalledWith("ja", expect.any(HTMLButtonElement));
   });
 
-  it("补记 opens the note form in a panel and Escape closes it", () => {
+  it("补记 opens the note form in a panel and Escape closes it, through its exit frames (里 420ms)", () => {
+    vi.useFakeTimers();
     renderShell();
     fireEvent.click(screen.getByRole("button", { name: "补记" }));
     const dlg = screen.getByRole("dialog");
-    expect(dlg.className).toContain("lg2");
+    expect(dlg.className).toContain("ov-win");                                  // the B window: no glass
+    expect(dlg.className).not.toContain("lg2");
     fireEvent.keyDown(dlg, { key: "Escape" });
+    expect(dlg.dataset.ov).toBe("exit");
+    expect(dlg.hasAttribute("inert")).toBe(true);
+    act(() => { vi.advanceTimersByTime(419); });
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

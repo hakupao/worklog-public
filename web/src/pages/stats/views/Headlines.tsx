@@ -21,7 +21,7 @@ import { day5 } from "../viz/day";
 interface Cell { k: string; label: string; value: string; a: string; b: string | LedSeg[]; task?: string }
 
 const plain = (b: string | LedSeg[]) => (typeof b === "string" ? b : b.map((s) => s.t).join(""));
-const wdName = (lang: Lang, w: number) => tv(lang, "wd.name", { d: t(lang, `tl.dow.${w + 1}` as StrKey) });
+const wdName = (lang: Lang, w: number) => tv(lang, "wd.name", { d: t(lang, `tl.dow.${w || 7}` as StrKey) });   // w: 0 = Sunday
 const dt = (ms: number) => `${mdOf(day5(ms))} ${hm(ms)}`;
 
 function taskLine(lang: Lang, task: string | null, title: string | undefined): string | LedSeg[] {

@@ -205,7 +205,7 @@ describe("稼働", () => {
     await ready(container);
     fireEvent.click(edit(/^日付：2026-09-28/));
     const box = screen.getByLabelText("日付");
-    expect(box.getAttribute("type")).toBe("date");
+    expect(box.closest(".ov-df")).not.toBeNull();
     fireEvent.change(box, { target: { value: "2026-09-27" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(writes(s)).toEqual([put("hours", "2026-09-28", "date", "2026-09-27")]));
@@ -319,7 +319,7 @@ describe("成果物", () => {
     await ready(container);
     expect(within(dvs(container)[2] as HTMLElement).getAllByRole("button").map((b) => b.getAttribute("aria-label")!.split("：")[0])).toEqual(["案件", "成果物パス", "完了日"]);
     fireEvent.click(edit(/^完了日：2026-09-30/));
-    expect(screen.getByLabelText("完了日").getAttribute("type")).toBe("date");
+    expect(screen.getByLabelText("完了日").closest(".ov-df")).not.toBeNull();
   });
 
   it("no deliverables this week: says so, in the interface language", async () => {

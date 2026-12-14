@@ -17,6 +17,7 @@ import { clock5, hm } from "../viz/fmt";
 import { tv } from "../viz/strings";
 import type { DayAgg } from "../viz/wall";
 import { cAt, deriveWaterfall, drawWaterfallOmote, drawWaterfallUra, waterAt, waterHeight, type WaterGeom, type Waterfall as WF } from "../viz/waterfall";
+import { TipK } from "../../../ui/Tip";
 
 /** A day's tip (作息瀑布 / 日历热力): the date and weekday; its span, wall clock, summed and peak; its sessions, and
  *  what was open at `at` (hours after 05:00) when the pointer is on the hours. */
@@ -25,8 +26,8 @@ export function DayTip({ lang, d, dow, at }: { lang: Lang; d: DayAgg; dow: numbe
   const when = at && (at.c ? tv(lang, "tip.at", { t: clock5(at.h), c: at.c }) : tv(lang, "tip.idle", { t: clock5(at.h) }));
   return (
     <>
-      <div className="h">{t(lang, "tl.d.title", { d: d.date, w: t(lang, `tl.dow.${dow + 1}` as StrKey) })}</div>
-      <div className="m">{d.union ? `${hm(d.first!)}–${hm(d.last!)} · ${wall}` : "—"}</div>
+      <div className="h">{t(lang, "tl.d.title", { d: d.date, w: t(lang, `tl.dow.${dow || 7}` as StrKey) })}</div>
+      <TipK>{d.union ? `${hm(d.first!)}–${hm(d.last!)} · ${wall}` : "—"}</TipK>
       <div className="s">{[tv(lang, "tip.sess", { n: d.ids.length }), when].filter(Boolean).join(" · ")}</div>
     </>
   );
@@ -53,7 +54,7 @@ function WaterChart({ wf }: { wf: WF }) {
   const geom = useRef<WaterGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawWaterfallOmote(x, wf, { w, h }, bodyFont) : drawWaterfallUra(x, wf, { w, h, offX, offY }, glyphOf(lang));
-  }, [wf, world, lang, tick]);
+  }, [wf, world, lang, tick], undefined, { dataDeps: [wf] });
   useEffect(() => { setTip(null); }, [wf, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, hit = g ? waterAt(g, e.clientX - r.left, e.clientY - r.top) : null;

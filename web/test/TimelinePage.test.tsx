@@ -24,12 +24,12 @@ function serve() {
     if (fail) return json({ error: "boom" }, 500);
     if (url.startsWith("/api/machines")) return json([machine("macmini", "2026-10-02 14:12")]);
     if (url.startsWith("/api/weeks/2026-W40/timeline")) {
-      const tl = weekTl("2026-W40", "2026-09-28", W40, [note("n1", "2026-10-02T12:00:00", { minutes: 30, text: "打ち合わせ" })], url.includes("include_hidden=1"));
+      const tl = weekTl("2026-W40", "2026-09-27", W40, [note("n1", "2026-10-02T12:00:00", { minutes: 30, text: "打ち合わせ" })], url.includes("include_hidden=1"));
       // 工作时间 (user 10/9): a parallel pair on 10/1 makes it 1.0H beside the 1.5H 累计; the other days are equal
       return json(wallOn ? { ...tl, days: tl.days.map((d) => ({ ...d, wall_minutes: d.date === "2026-10-01" ? 60 : d.minutes })), total_wall_minutes: tl.total_minutes - 30 } : tl);
     }
-    if (url.startsWith("/api/weeks/2026-W39/timeline")) return json(weekTl("2026-W39", "2026-09-21", [OLD]));
-    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W41", "2026-10-05", []));
+    if (url.startsWith("/api/weeks/2026-W39/timeline")) return json(weekTl("2026-W39", "2026-09-20", [OLD]));
+    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W41", "2026-10-04", []));
     if (url.startsWith("/api/tasks")) return json([task("A", "alpha 改修"), task("B", "beta 調査")]);
     if (url.startsWith("/api/sessions?unlinked=1")) return failUnlinked ? json({ error: "boom" }, 500) : json([OLD, W40[1]]);
     return json({});
@@ -110,7 +110,7 @@ describe("TimelinePage", () => {
     const { container } = page("#/v2/timeline/2026-W40?unlinked=1");
     await waitFor(() => expect(container.querySelectorAll(".band")).toHaveLength(5));
     fireEvent.click(container.querySelector('button[aria-label="上一周"]')!);
-    await waitFor(() => expect(ink(container)).toContain("9/21–9/25 · 第 39 周"));
+    await waitFor(() => expect(ink(container)).toContain("9/20–9/25 · 第 39 周"));   // OLD on Sun 9/20 opens W39 (Sun→Sat)
     expect(window.location.hash).toBe("#/v2/timeline/2026-W39?unlinked=1");
     fireEvent.click([...container.querySelectorAll("button.key")].find((b) => b.textContent?.includes("本周"))!);
     await waitFor(() => expect(window.location.hash).toBe("#/v2/timeline/2026-W40?unlinked=1"));
@@ -127,7 +127,7 @@ describe("TimelinePage", () => {
     const { container } = page("#/v2/timeline/2026-W40?day=2026-10-01", true);
     await waitFor(() => expect(container.querySelector(".tl-day .key.pri")).not.toBeNull());
     fireEvent.click(container.querySelector(".tl-day .key.pri")!);
-    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note input[type="date"]')?.value).toBe("2026-10-01"));
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note .ov-df input')?.value).toBe("2026-10-01"));
   });
   it("a failed load says so and can retry", async () => {
     fail = true;
@@ -151,11 +151,11 @@ describe("TimelinePage", () => {
     const { container } = page("#/v2/timeline/2026-W40?day=2026-10-01", true);
     await waitFor(() => expect(container.querySelector(".tl-day .key.pri")).not.toBeNull());
     fireEvent.click(container.querySelector(".tl-day .key.pri")!);
-    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note input[type="date"]')?.value).toBe("2026-10-01"));
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note .ov-df input')?.value).toBe("2026-10-01"));
     fireEvent.click(container.querySelector('.band[data-day="2026-09-30"]')!);
     await waitFor(() => expect(ink(container)).toContain("9/30（三）"));
     fireEvent.click(container.querySelector(".tl-day .key.pri")!);
-    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note input[type="date"]')?.value).toBe("2026-09-30"));
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('.v2-note .ov-df input')?.value).toBe("2026-09-30"));
   });
 });
 

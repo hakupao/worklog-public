@@ -68,7 +68,7 @@ describe("timeStats", () => {
       ],
       notes: [note("n", "2026-09-24T09:00:00", { task_id: "T1", minutes: 10 })],
     });
-    const t = timeStats(i, W39);
+    const t = timeStats(i, { from: "2026-09-20", to: "2026-09-26" });   // Sun..Sat = one week, W39
     expect(t.by_project).toEqual([{ key: "ATLAS", minutes: 100 }, { key: "（无项目）", minutes: 30 }]);
     expect(t.by_requester).toEqual([{ key: "A", minutes: 100 }, { key: "B", minutes: 30 }]);
     expect(t.by_task.map((r) => [r.task_id, r.minutes])).toEqual([["T1", 100], ["T2", 30]]);
@@ -86,8 +86,14 @@ describe("timeStats", () => {
     expect(t.by_project[10]).toEqual({ key: "其他", minutes: 90 + 89 });
   });
 
-  it("lists every ISO week the range touches", () => {
-    const t = timeStats(input(), { from: "2026-09-27", to: "2026-10-05" });
+  it("buckets a Sunday into the week that starts on it (Sunday-first)", () => {
+    const t = timeStats(input({ sessions: [sess("sun", "2026-10-25T01:00:00Z", { task_id: null, minutes: 40 })] }),
+      { from: "2026-10-25", to: "2026-10-31" });
+    expect(t.weekly).toEqual([{ week: "2026-W44", by_project: [{ key: "未关联", minutes: 40 }] }]);
+  });
+
+  it("lists every Sunday-first week the range touches", () => {
+    const t = timeStats(input(), { from: "2026-09-26", to: "2026-10-04" });
     expect(t.weekly.map((w) => w.week)).toEqual(["2026-W39", "2026-W40", "2026-W41"]);
   });
 });

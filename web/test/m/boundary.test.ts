@@ -33,7 +33,8 @@ describe("phone bundle boundary", () => {
     const { files, bare } = graph(path.join(SRC, "m/MobileApp.tsx"));
     expect(files).toContain("m/pages/Now.tsx");
     // B2: the lazy badge chunk reaches world/store.ts (Badge's useWorld); it imports only react and a type — no LED, ink or style code.
-    expect(files.filter((f) => f !== "world/store.ts" && /^(led|world|ink|styles)\/|SessionDrawer|TaskDrawer|^pages\/[A-Z]\w*Page\.tsx$/.test(f))).toEqual([]);
+    // overlays T1: styles/ov.css is the one shared sheet (world-driven legacy tokens + z map, html.m selectors); v2.css stays out.
+    expect(files.filter((f) => f !== "world/store.ts" && f !== "styles/ov.css" && /^(led|world|ink|styles)\/|SessionDrawer|TaskDrawer|^pages\/[A-Z]\w*Page\.tsx$/.test(f))).toEqual([]);
     expect(bare.filter((b) => b.startsWith("echarts"))).toEqual([]);
   });
 });

@@ -301,13 +301,14 @@ describe("InlineEdit", () => {
     expect(screen.queryByRole("button", { name: /恢复/ })).not.toBeInTheDocument();
   });
 
-  // ---- type="date" (task 9: 受領日) -----------------------------------------------------------
+  // ---- date (task 9: 受領日; the DateField since overlays Task 8) -----------------------------------------------------------
 
-  it('type="date" renders a native date input in edit mode, defaulting to "text"', () => {
-    render(<InlineEdit value="2026-09-22" onSave={vi.fn()} ariaLabel="受領日" type="date" />);
+  it('date renders the DateField in edit mode, defaulting to a text input', () => {
+    render(<InlineEdit value="2026-09-22" onSave={vi.fn()} ariaLabel="受領日" date />);
     fireEvent.click(screen.getByLabelText(/受領日/));
     const box = screen.getByLabelText("受領日") as HTMLInputElement;
-    expect(box.type).toBe("date");
+    expect(box.closest(".ov-df")).not.toBeNull();
+    expect(box.closest(".ov-df")!.classList.contains("ov-field")).toBe(true);
     expect(box.value).toBe("2026-09-22");
 
     cleanup();
@@ -316,14 +317,24 @@ describe("InlineEdit", () => {
     expect((screen.getByRole("textbox") as HTMLInputElement).type).toBe("text");
   });
 
-  it('type="date" saves the exact string the date input yields, never routed through new Date(...)', async () => {
+  it('date saves the exact string the date field yields, never routed through new Date(...)', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(<InlineEdit value="2026-09-22" onSave={onSave} ariaLabel="受領日" type="date" />);
+    render(<InlineEdit value="2026-09-22" onSave={onSave} ariaLabel="受領日" date />);
     fireEvent.click(screen.getByLabelText(/受領日/));
     const box = screen.getByLabelText("受領日") as HTMLInputElement;
     fireEvent.change(box, { target: { value: "2026-01-01" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(onSave).toHaveBeenCalledWith("2026-01-01"));
+  });
+
+  it("the editing field wears the B field class (the ruled row with an inset focus bar)", () => {
+    render(<InlineEdit value="hello" onSave={vi.fn()} ariaLabel="摘要" />);
+    fireEvent.click(screen.getByLabelText(/摘要/));
+    expect(screen.getByRole("textbox").classList.contains("ov-field")).toBe(true);
+    cleanup();
+    render(<InlineEdit value="hello" onSave={vi.fn()} multiline ariaLabel="摘要" />);
+    fireEvent.click(screen.getByLabelText(/摘要/));
+    expect(screen.getByRole("textbox").classList.contains("ov-field")).toBe(true);
   });
 
   // ---- disabled -------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ValidationError } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import type { DigestOut } from "../../api/types";
 import { InlineEdit } from "../../components/InlineEdit";
 import { toast } from "../../components/Toast";
@@ -54,7 +55,7 @@ export function WeekDigest({ week, d, live, write }: { week: string; d: DigestOu
     if (r && "auto" in r && r.auto === false) { toast.info(t(lang, "rp.dg.regenMarked")); return; }
     toast.info(t(lang, "rp.dg.regenQueued"));
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { void qc.invalidateQueries({ queryKey: ["report", week] }); }, REGEN_REFETCH_MS);
+    timer.current = window.setTimeout(() => { void ownRefetch(() => qc.invalidateQueries({ queryKey: ["report", week] })); }, REGEN_REFETCH_MS);
   };
   return (
     <div className="rp-dg">

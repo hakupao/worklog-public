@@ -52,6 +52,31 @@ describe("drawStars", () => {
     expect(r.calls.filter((c) => c.op === "lineTo").length).toBeGreaterThanOrEqual(3);       // the constellation A → C → F
   });
 
+  it("Antigravity: a filled disc plus a thin outer ring in both looks, and the ring counts for the hit test", () => {
+    // D (the biggest star, unlinked) as an Antigravity session
+    const ag = { ...VIZ, sessions: VIZ.sessions.map((s) => (s.id === "D" ? { ...s, agent: "antigravity" as const } : s)) };
+    const p = prepare({ ...ag, range: VIZ.range }), st = deriveStars(p), r = rec();
+    const g = drawStarsOmote(r.ctx, st, p, null, true, { w: 600, h: STARS_HEIGHT }, font);
+    const col = inkOf(lineColor(null)), d = g.pts[0];
+    expect(st.stars[0].s.id).toBe("D");
+    const core = st.stars[0].r * OMOTE_UNIT * 0.95 + 0.8;
+    const arcs = r.calls.filter((c) => c.op === "arc" && c.args[0] === d.px && c.args[1] === d.py).map((c) => c.args[2]);
+    expect(arcs).toEqual([core, core + 2.5]);
+    expect(r.calls.some((c) => c.op === "fill" && c.fill === col)).toBe(true);
+    expect(r.calls.filter((c) => c.op === "stroke" && c.stroke === col && c.lw === 0.8)).toHaveLength(1);
+    expect(d.rp).toBe(core + 2.5);                                          // starAt measures from the ring
+    // 里: the same star gains a ring of dim dots (alpha .4) in its colour; nothing else changes
+    const W = 200 * PITCH, H = (STARS_HEIGHT / OMOTE_UNIT) * PITCH, ura = (pp: typeof p) => {
+      const u = rec(), sp = deriveStars(pp), gu = drawStarsUra(u.ctx, sp, pp, null, true, { w: W, h: H, offX: 0, offY: 0 }, "zh", noGlyph);
+      return { gu, grey: u.calls.filter((c) => c.op === "fill" && c.fill === lineColor(null)) };
+    };
+    const plain = ura(prep()), withRing = ura(p), q = withRing.gu.pts[0];
+    const ringDots = withRing.grey.length - plain.grey.length;
+    expect(ringDots).toBeGreaterThan(8);
+    expect(withRing.grey.filter((c) => c.alpha === 0.4)).toHaveLength(ringDots);
+    expect(q.rp).toBeCloseTo((q.r + 1.6) * PITCH);
+  });
+
   it("the labels: the costliest's amount only where amounts may show; the longest's minutes always", () => {
     const st = deriveStars(prep());
     const on = rec(), off = rec();

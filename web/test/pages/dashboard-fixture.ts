@@ -9,7 +9,7 @@ export const EMPTY: Dashboard = {
   overview_prev: ZERO_OVERVIEW,
   time: { by_project: [], by_requester: [], by_task: [], unlinked_minutes: 0, unlinked_note_minutes: 0, weekly: [] },
   ai: {
-    by_model: [], by_agent: [], subagent_share: null, cost_per_hour: null, cache_hit_rate: null,
+    by_model: [], by_agent: [], by_machine: [], daily: [], subagent_share: null, cost_per_hour: null, cache_hit_rate: null,
     by_task_cost: [], top_sessions: [], uncollected_sessions: 0,
   },
   rhythm: {
@@ -64,6 +64,14 @@ export const FULL: Dashboard = {
     by_agent: [
       { agent: "claude", sessions: 8, minutes: 400, cost_usd: 9, cost_partial: false },
       { agent: "codex", sessions: 4, minutes: 200, cost_usd: null, cost_partial: false },
+    ],
+    by_machine: [
+      { machine: "macmini", sessions: 9, minutes: 450, cost_usd: 8, cost_partial: false },
+      { machine: "win11", sessions: 3, minutes: 150, cost_usd: 1, cost_partial: true },
+    ],
+    daily: [
+      { date: "2026-09-28", tokens: 1_200_000, cost_usd: 4, cost_partial: false },
+      { date: "2026-09-29", tokens: 1_300_000, cost_usd: 5, cost_partial: true },
     ],
     subagent_share: 0.35,
     cost_per_hour: 3,

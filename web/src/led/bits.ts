@@ -1,5 +1,5 @@
 import type { Glyph } from "../prefs/types";
-import { pixelFamily, pixelFontReady, type PixelSize } from "./fonts";
+import { noteCut, pixelFamily, pixelFontReady, type PixelSize } from "./fonts";
 
 export interface Bitmap { w: number; h: number; on: Uint8Array }
 
@@ -16,6 +16,7 @@ const MAX_W = 8000;                                // native px: K × MAX_W stay
 
 /** One string drawn on the pixel font's native grid: every lit design pixel is one LED. */
 export function bits(text: string, size: PixelSize, glyph: Glyph): Bitmap {
+  noteCut(size, glyph);                            // DL2 (fonts.collectCuts); nothing while no collection is open
   const key = `${size}${glyph}\u0000${text}`;
   const hit = cache.get(key);
   if (hit) return hit;

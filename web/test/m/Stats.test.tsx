@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { startTransition, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Stats } from "../../src/m/pages/Stats";
 import { parseMRoute } from "../../src/m/route";
 import { J } from "../../src/predict/fixtures";
 import { V2TestProvider } from "../helpers";
+import { gate } from "./gate";
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
 const urls: string[] = [];
@@ -40,26 +42,26 @@ describe("统计 (phone)", () => {
     const un = container.querySelector(".m-rk.un")!;                  // 未关联 kept out of the ranking
     expect(un.textContent).toContain("未关联");
     expect(un.textContent).toContain("0.5h");
-    expect(urls.some((u) => u.startsWith("/api/dashboard?from=2026-09-28&to=2026-10-04"))).toBe(true);
+    expect(urls.some((u) => u.startsWith("/api/dashboard?from=2026-09-27&to=2026-10-03"))).toBe(true);
   });
   it("tapping a day column shows its date and hours; tapping again clears", async () => {
     serve();
     const { container } = page("#/m/stats");
     await screen.findByRole("img", { name: "6.0h" });
     const cols = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".m-cols > button"));
-    fireEvent.click(cols()[3]);                                       // Thu 10/1
+    fireEvent.click(cols()[4]);                                       // Thu 10/1 (Sun 9/27 first)
     expect(screen.getByText("10/1 · 4.0h")).toBeInTheDocument();
-    expect(cols()[3]).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(cols()[3]);
+    expect(cols()[4]).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(cols()[4]);
     expect(screen.queryByText("10/1 · 4.0h")).toBeNull();
-    expect(cols()[3]).toHaveAttribute("aria-pressed", "false");
+    expect(cols()[4]).toHaveAttribute("aria-pressed", "false");
   });
   it("a range change clears the selection, also when coming back to the range", async () => {
     serve();
     const ui = (hash: string) => <V2TestProvider><Stats route={parseMRoute(hash)} /></V2TestProvider>;
     const { container, rerender } = render(ui("#/m/stats"));
     await screen.findByRole("img", { name: "6.0h" });
-    fireEvent.click(container.querySelectorAll<HTMLButtonElement>(".m-cols > button")[3]);
+    fireEvent.click(container.querySelectorAll<HTMLButtonElement>(".m-cols > button")[4]);
     expect(screen.getByText("10/1 · 4.0h")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "本月" }));
     rerender(ui("#/m/stats?range=month"));
@@ -80,5 +82,63 @@ describe("统计 (phone)", () => {
     const t = page("#/m/stats?range=today");
     await screen.findByRole("img", { name: "2.0h" });                                   // today's wall: 120 min
     expect(t.container.querySelector(".m-cols")).toBeNull();
+  });
+  it("a range not loaded yet keeps the last range's whole view, marked 更新中 — no skeleton", async () => {
+    serve();
+    const ui = (hash: string) => <V2TestProvider><Stats route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/stats"));
+    await screen.findByRole("img", { name: "6.0h" });
+    const open = gate((u) => u.startsWith("/api/dashboard") && u.includes("2026-10-31"));
+    rerender(ui("#/m/stats?range=month"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect(container.querySelector(".m-skel")).toBeNull();
+    expect(container.querySelectorAll(".m-cols > button")).toHaveLength(7);      // the week's own columns, not new dates
+    expect(screen.getByRole("img", { name: "6.0h" })).toBeInTheDocument();
+    open();
+    await waitFor(() => expect(container.querySelectorAll(".m-cols > button")).toHaveLength(31));
+    expect(screen.queryByText("更新中…")).toBeNull();
+  });
+  it("N1 LOW-1: while a new range loads, the kept range's picked day stays shown (read from the view, not the route)", async () => {
+    serve();
+    const ui = (hash: string) => <V2TestProvider><Stats route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/stats"));
+    await screen.findByRole("img", { name: "6.0h" });
+    const cols = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".m-cols > button"));
+    fireEvent.click(cols()[4]);                                       // Thu 10/1
+    const open = gate((u) => u.startsWith("/api/dashboard") && u.includes("2026-10-31"));
+    rerender(ui("#/m/stats?range=month"));                            // the address changed (not the Seg): picked kept
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect(cols()).toHaveLength(7);
+    expect(cols()[4]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("10/1 · 4.0h")).toBeInTheDocument();
+    open();
+    await waitFor(() => expect(cols()).toHaveLength(31));
+    expect(container.querySelectorAll(".m-cols > button[aria-pressed=true]")).toHaveLength(0);   // the month has its own
+  });
+  it("N4 review: a render React throws away (a suspended transition) does not become the view kept while the next range loads", async () => {
+    serve();
+    const never = new Promise<never>(() => {});
+    function Block({ on }: { on: boolean }) { if (on) throw never; return null; }
+    const ui = (hash: string, block: boolean) => (
+      <V2TestProvider><Suspense fallback={<p>fallback</p>}><Stats route={parseMRoute(hash)} /><Block on={block} /></Suspense></V2TestProvider>
+    );
+    const { container, rerender } = render(ui("#/m/stats", false));
+    const cols = () => container.querySelectorAll(".m-cols > button");
+    await waitFor(() => expect(cols()).toHaveLength(7));
+    rerender(ui("#/m/stats?range=month", false));                     // load the month once: cached from now on
+    await waitFor(() => expect(cols()).toHaveLength(31));
+    rerender(ui("#/m/stats", false));
+    await waitFor(() => expect(cols()).toHaveLength(7));
+    // the (cached, ready) month rendered in a transition that suspends: never committed, the week stays on screen
+    act(() => { startTransition(() => { rerender(ui("#/m/stats?range=month", true)); }); });
+    expect(screen.queryByText("fallback")).toBeNull();
+    expect(cols()).toHaveLength(7);
+    const open = gate((u) => u.startsWith("/api/dashboard?from=2026-10-02&to=2026-10-02"));
+    rerender(ui("#/m/stats?range=today", false));                     // a range not loaded: the last view shown is kept
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect(cols()).toHaveLength(7);                                   // the week's, never the thrown-away month's 31
+    open();
+    await waitFor(() => expect(screen.queryByText("更新中…")).toBeNull());
+    expect(cols()).toHaveLength(0);
   });
 });

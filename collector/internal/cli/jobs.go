@@ -44,6 +44,8 @@ func runHarvest(env *rt.Env, p *parsed) int {
 		return code
 	}
 	store := api.NewStore(c, cfg.Machine)
+	report := newJobReport(env, c, "harvest")
+	defer report.onPanic()
 
 	// The lock comes before the flush, so two runs never replay one outbox, and is released on every
 	// path out, a panic included (spec §5.9). Any other failure to take it only costs the protection.
@@ -64,13 +66,16 @@ func runHarvest(env *rt.Env, p *parsed) int {
 		env.Warnf("outbox: sent=%d remaining=%d", sent, remaining)
 	}
 
-	// Only the roots given: one root alone drops the other agent; neither means the defaults.
+	// Only the roots given: one root alone drops the other agents; none means the defaults.
 	var roots []harvest.Root
 	if s, ok := p.last("--claude-root"); ok {
 		roots = append(roots, harvest.Root{Agent: "claude-code", Dir: pathArg(s)})
 	}
 	if s, ok := p.last("--codex-root"); ok {
 		roots = append(roots, harvest.Root{Agent: "codex", Dir: pathArg(s)})
+	}
+	if s, ok := p.last("--antigravity-root"); ok {
+		roots = append(roots, harvest.Root{Agent: "antigravity", Dir: pathArg(s)})
 	}
 
 	if p.flags["--refresh-meta"] {
@@ -83,6 +88,7 @@ func runHarvest(env *rt.Env, p *parsed) int {
 				reason = "the server was unreachable"
 			}
 			env.Warnf("worklog: %s; nothing was queued, re-running it is safe", reason)
+			report.fail("refresh-meta", reason, nil)
 			return 2
 		}
 		out(env, "meta: sent=%d updated=%d", sent, updated)
@@ -118,11 +124,13 @@ func runHarvest(env *rt.Env, p *parsed) int {
 	}
 	if errors.Is(err, api.ErrUnavailable) {
 		env.Warnf("worklog: api unreachable, harvest skipped (outbox will be flushed next run)")
+		report.fail("collect", "the tasks could not be read, harvest skipped", nil)
 		return 2
 	}
 	if err != nil {
 		// The state file could not be written: Python's write_text raises (traceback, exit 1).
 		crash(env, err)
+		report.fail("state", err.Error(), nil)
 		return 1
 	}
 
@@ -152,12 +160,25 @@ func runHarvest(env *rt.Env, p *parsed) int {
 	}
 	out(env, "new=%d updated=%d parked=%d skipped=%d fallback=%d%s%s",
 		res.New, res.Updated, res.Parked, res.Skipped, res.Fallback, trouble, tail)
+	if trouble != "" {
+		report.fail("ingest", strings.TrimSpace(trouble), map[string]int{
+			"new": res.New, "updated": res.Updated, "skipped": res.Skipped, "parked": res.Parked,
+			"fallback": res.Fallback, "rejected": res.Rejected, "lost": res.Lost,
+		})
+	}
 
 	// The side jobs: whatever happens to them, harvest's own result above stands. Each records its
 	// bucket (spec §5.3); tiered mode also logs its result.
 	var jobs []string
+	sideReports := map[string]*jobReport{}
 	harvest.SideJobs(cfg, c, runner, env, due, func(job, result string) {
 		harvest.Record(cs, now, job, result)
+		if name, failed := sideJobFailure(job, result); failed {
+			if sideReports[name] == nil {
+				sideReports[name] = newJobReport(env, c, name)
+			}
+			sideReports[name].fail(job, result, nil)
+		}
 		if tiered {
 			jobs = append(jobs, job+":"+result)
 			l := pyjson.NewObject()
@@ -213,11 +234,14 @@ func runReview(env *rt.Env, p *parsed) int {
 	} else {
 		week, _, _ = review.PreviousWeek(env.Now())
 	}
+	report := newJobReport(env, c, "review")
+	defer report.onPanic()
 	outcome := review.Run(cfg, c, week, p.flags["--force"], newRunner(env), env.Now())
 	out(env, "review: %s %s", week, outcome)
 	switch outcome {
 	case "unreachable", "llm-failed", "rejected":
 		review.Warn(env, outcome, week)
+		report.fail(week, string(outcome), nil)
 		return 2
 	}
 	return 0
@@ -240,11 +264,14 @@ func runPlanJudge(env *rt.Env, p *parsed) int {
 		return code
 	}
 	// Always forced: re-judge even when the fingerprint is unchanged.
+	report := newJobReport(env, c, "plan-judge")
+	defer report.onPanic()
 	outcome := planjudge.Run(cfg, c, day, true, newRunner(env))
 	out(env, "plan: %s %s", day, outcome)
 	switch outcome {
 	case "unreachable", "llm-failed", "bad-output", "rejected":
 		planjudge.Warn(env, outcome, day)
+		report.fail(day.String(), string(outcome), nil)
 		return 2
 	}
 	return 0

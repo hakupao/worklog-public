@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys } from "../../api/queries";
 import type { Dashboard, Review } from "../../api/types";
 import { REFRESH_MS } from "../now/useNowData";
@@ -35,8 +36,8 @@ export function useStatsData(from: string, to: string): StatsData {
   const dash = useQuery({ queryKey: keys.dashboard(from, to), queryFn: () => api.dashboard(from, to), placeholderData: keepPreviousData, refetchInterval: REFRESH_MS });
   const rv = useQuery({ queryKey: keys.reviews, queryFn: () => api.reviews(8), refetchInterval: REFRESH_MS });
   const { refetch: refetchDash } = dash, { refetch: refetchRv } = rv;
-  const refetch = useCallback(() => { void refetchDash(); }, [refetchDash]);
-  const refetchReviews = useCallback(() => { void refetchRv(); }, [refetchRv]);
+  const refetch = useCallback(() => ownRefetch(() => { void refetchDash(); }), [refetchDash]);
+  const refetchReviews = useCallback(() => ownRefetch(() => { void refetchRv(); }), [refetchRv]);
   return {
     dash: dash.data,
     error: dash.error ?? null,

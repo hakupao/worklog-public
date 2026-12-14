@@ -1,9 +1,10 @@
 import { flushSync } from "react-dom";
 import { cl, eio, lerp } from "../led/ease";
 import { pairSlots } from "../led/fx";
-import { motion, reducedMotion } from "../led/motion";
 import { slots, type Slot } from "../led/registry";
 import { dpr, sprite } from "../led/sprite";
+import { degrade } from "../motion/perf";
+import { d, EASE, reduced } from "../motion/tokens";
 import type { World, WorldFx } from "../prefs/types";
 import { applyWorld, getWorld } from "./store";
 
@@ -13,52 +14,62 @@ let worldFxSource: () => WorldFx = () => "scan";
 export const setWorldPersist = (fn: (w: World) => void) => { persist = fn; };
 export const setWorldFxSource = (fn: () => WorldFx) => { worldFxSource = fn; };
 export const isWorldBusy = () => busy;
-export function __resetWorldForTests() { busy = false; persist = () => {}; worldFxSource = () => "scan"; }
+/** What rebuilds on the new world inside the VT update callback (EChart: "the new theme's option is set"); the
+ *  callback waits for it, capped, so the new snapshot already shows it (design §7). Register only while
+ *  isWorldSettling(): busy also covers the 820 / 1300ms animation after the snapshot, when nobody waits. */
+export const vtWait = new Set<Promise<void>>();
+let settling = false;
+export const isWorldSettling = () => settling;
+export function __resetWorldForTests() { busy = false; settling = false; persist = () => {}; worldFxSource = () => "scan"; vtWait.clear(); }
 
 const H = () => document.documentElement;
 const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
-const EASE = "cubic-bezier(.65,0,.35,1)";
 const apply = (w: World) => flushSync(() => applyWorld(w));
 function ensure(id: string) { if (!document.getElementById(id)) { const d = document.createElement("div"); d.id = id; document.body.appendChild(d); } }
 
-type VT = { ready: Promise<void>; finished: Promise<void> };
-async function vt(to: World, kind: "scan" | "flip" | "print") {
-  const start = (document as unknown as { startViewTransition?: (cb: () => void) => VT }).startViewTransition;
-  ensure("wbeam"); ensure("whead");
-  if (typeof start !== "function") { apply(to); return; }
-  H().classList.add(`vt-${kind}`);
-  const tr = start.call(document, () => apply(to));
+type VT = { ready: Promise<void>; finished: Promise<void>; updateCallbackDone?: Promise<void> };
+type StartVT = (cb: () => void | Promise<void>) => VT;
+const startOf = () => (document as unknown as { startViewTransition?: StartVT }).startViewTransition;
+const W1_MS = 820, W3_REVEAL_MS = 640, W3_MS = 1300, SETTLE_MS = 300;   // motion-exempt: design §7's own lengths (W1, W3 circle, W3 dots, ECharts wait); W1–W3 go through d()
+const diagOf = () => Math.hypot(window.innerWidth, window.innerHeight);
+
+/** The VT update callback: switch, then let the boards' own world redraws land (a macrotask), then wait for whatever
+ *  registered in vtWait (ECharts) so the new snapshot already has the new world. 300ms is the whole callback's budget
+ *  (the page is frozen meanwhile), counted from entry: the switch's own render time comes out of it. */
+const update = (to: World) => async () => {
+  const t0 = performance.now();
+  vtWait.clear(); settling = true;
   try {
+    apply(to);
+    await new Promise((r) => setTimeout(r, 0));
+    const all = [...vtWait], left = SETTLE_MS - (performance.now() - t0);
+    if (all.length && left > 0) await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, left))]);
+  } finally { settling = false; vtWait.clear(); }
+};
+
+/** W1 快扫: a band in the colour of the world it brings sweeps down over 820ms, a 120px tail above it and the old page
+ *  dimmed 40px ahead (CSS), revealing the new world. */
+async function vt(to: World) {
+  const start = startOf();
+  ensure("wbeam");
+  if (typeof start !== "function") { apply(to); return; }
+  const beam = document.getElementById("wbeam")!;
+  beam.style.setProperty("--beam", to === "omote" ? "#5fd4e0" : "#ffb547");   // before both snapshots, so they match
+  H().classList.add("vt-scan");
+  let tr: VT | undefined;
+  try {
+    tr = start.call(document, update(to));
     try { await tr.ready; } catch { return; }
-    const sp = motion.speed || 1, vh = window.innerHeight;
-    const A = (k: Keyframe[] | PropertyIndexedKeyframes, o: KeyframeAnimationOptions, pe: string) =>
-      H().animate(k, { fill: "both", ...o, pseudoElement: pe });
-    const NEW = "::view-transition-new(root)", OLD = "::view-transition-old(root)";
-    if (kind === "scan") {                               // a teal CT/ultrasound band sweeps down, revealing the new world
-      const d = 1500 / sp;
-      A({ clipPath: ["inset(0 0 100% 0)", "inset(0 0 0% 0)"] }, { duration: d, easing: EASE }, NEW);
-      A({ transform: ["translateY(-4px)", `translateY(${vh}px)`] }, { duration: d, easing: EASE }, "::view-transition-group(wbeam)");
-    } else if (kind === "flip") {
-      const d = 1150 / sp;
-      A({ transform: ["perspective(1800px) rotateY(0deg)", "perspective(1800px) rotateY(90deg) scale(.92)"] }, { duration: d * 0.45, easing: "cubic-bezier(.55,0,1,.45)" }, OLD);
-      A({ transform: ["perspective(1800px) rotateY(-90deg) scale(.92)", "perspective(1800px) rotateY(0deg) scale(1)"] }, { duration: d * 0.55, delay: d * 0.45, easing: "cubic-bezier(.34,1.3,.64,1)" }, NEW);
-    } else {                                             // print
-      const d = 2000 / sp;
-      if (to === "omote") {
-        A({ clipPath: ["inset(0 0 0% 0)", "inset(0 0 100% 0)"], filter: ["brightness(1)", "brightness(1.5)"] }, { duration: d * 0.38, easing: "cubic-bezier(.3,0,.8,.4)" }, OLD);
-        A({ clipPath: ["inset(0 0 100% 0)", "inset(0 0 0% 0)"] }, { duration: d * 0.55, delay: d * 0.45, easing: EASE }, NEW);
-        A({ transform: ["translateY(-12px)", `translateY(${vh - 6}px)`], opacity: [1, 1] }, { duration: d * 0.55, delay: d * 0.45, easing: EASE }, "::view-transition-group(whead)");
-        A({ opacity: [0, 1, 1, 0] }, { duration: d * 0.57, delay: d * 0.44 }, "::view-transition-new(whead)");
-      } else {
-        A({ transform: ["translateY(0)", `translateY(${-vh - 30}px)`] }, { duration: d * 0.38, easing: "cubic-bezier(.5,0,.9,.3)" }, OLD);
-        A({ clipPath: ["inset(0 0 100% 0)", "inset(0 0 0% 0)"] }, { duration: d * 0.58, delay: d * 0.4, easing: "cubic-bezier(.2,.6,.3,1)" }, NEW);
-        A({ opacity: [0, 0.85, 0.1, 0.6, 0.15, 1, 1], offset: [0, 0.06, 0.11, 0.18, 0.24, 0.36, 1] }, { duration: d * 0.58, delay: d * 0.4 }, NEW);
-        A({ opacity: [0, 0] }, { duration: d }, "::view-transition-new(whead)");
-      }
-    }
+    const dd = d(W1_MS), vh = window.innerHeight;
+    const A = (k: PropertyIndexedKeyframes, pe: string) => H().animate(k, { fill: "both", duration: dd, easing: EASE.inOut, pseudoElement: pe });
+    A({ clipPath: ["inset(0 0 100% 0)", "inset(0 0 0% 0)"] }, "::view-transition-new(root)");
+    A({ transform: ["translateY(-4px)", `translateY(${vh}px)`] }, "::view-transition-group(wbeam)");
     try { await tr.finished; } catch { /* a skipped transition still completed the switch */ }
   } finally {
-    H().classList.remove(`vt-${kind}`);
+    // a skipped transition still runs its callback: clean up only once the switch is in
+    await tr?.updateCallbackDone?.catch(() => undefined);
+    H().classList.remove("vt-scan");
+    beam.style.removeProperty("--beam");
   }
 }
 
@@ -113,69 +124,86 @@ async function sampleInk(list: Slot[]): Promise<Map<Slot, P[]>> {
   return out;
 }
 
+/** One frame of the flying dots at progress u (slot pairs from pairSlots). */
+function dots(x: CanvasRenderingContext2D, pr: [P | null, P | null][], u: number, toO: boolean, fade: number, W: number) {
+  for (const [L, I] of pr) {
+    if (L && I) {
+      const v = eio(cl((u - 0.1 - (L.x / W) * 0.22) / 0.6)), k = toO ? v : 1 - v, sw = Math.sin(Math.PI * v);
+      const px = toO ? lerp(L.x, I.x, v) : lerp(I.x, L.x, v), py = (toO ? lerp(L.y, I.y, v) : lerp(I.y, L.y, v)) - sw * 6;
+      const la = (L.a ?? 1) * (1 - k) * (toO ? fade : 1);
+      if (la > 0.01) { const s = sprite(L.c, (L.r ?? 1.2) * lerp(1, 0.55, k), Math.round(((L.g ?? 1) * (1 - k) + sw * 0.8) * 4) / 4); if (s) { x.globalAlpha = la; x.drawImage(s.c, px - s.s / 2, py - s.s / 2, s.s, s.s); } }
+      const ia = k * 0.92 * fade; if (ia > 0.01) { x.globalAlpha = ia; x.fillStyle = I.c; x.fillRect(px - 0.7, py - 0.7, 1.4, 1.4); }
+    } else if (L) {          // a module hidden in 表: burns out going in, ignites late coming back
+      const v = toO ? cl((u - 0.05) / 0.3) : cl((u - 0.55) / 0.25), a = (toO ? 1 - v : v) * (L.a ?? 1);
+      if (a > 0.01) { const s = sprite(toO && v < 0.4 ? "#ffe2b0" : L.c, (L.r ?? 1.2) * (1 + (toO ? 0.5 * Math.sin(Math.PI * v) : 0)), toO ? 1 + v : 1); if (s) { x.globalAlpha = a; x.drawImage(s.c, L.x - s.s / 2, L.y - s.s / 2, s.s, s.s); } }
+    } else if (I) { const a = (toO ? cl((u - 0.5) / 0.3) : 1 - cl(u / 0.3)) * fade * 0.92; if (a > 0.01) { x.globalAlpha = a; x.fillStyle = I.c; x.fillRect(I.x - 0.7, I.y - 0.7, 1.4, 1.4); } }
+  }
+  x.globalAlpha = 1;
+}
+
+/** W3 墨聚合·全量: the real page opens as a circle VT from the switch (640ms) — charts, badges, the scene plate and
+ *  plain DOM included — while the text flies as dots on #wov (1300ms; dots only, no paper / dark disc). The text
+ *  leaves the old snapshot (`inking` before the capture) and the dots fly from where it was; #wov is its own VT group
+ *  (`wov`, live in the new image) above the clipped root. Without View Transitions the world switches directly.
+ *  Degrade level ≥ 1 (motion/perf): every other dot. */
 async function ink(to: World, org: { x: number; y: number }) {
-  const list = slots(), toO = to === "omote", D = dpr();
+  const start = startOf();
+  if (typeof start !== "function") { apply(to); return; }
+  const list = slots(), toO = to === "omote", D = dpr(), W = window.innerWidth, Hh = window.innerHeight;
   const ov = document.createElement("canvas"); ov.id = "wov";
-  ov.width = window.innerWidth * D; ov.height = window.innerHeight * D;
+  ov.width = W * D; ov.height = Hh * D;
   const x = ov.getContext("2d");
   if (!x) { apply(to); return; }
   x.scale(D, D);
-  const W = window.innerWidth, Hh = window.innerHeight, maxR = Math.hypot(W, Hh) + 20, PAPER = "#f4f5f7", DARK = "#040506";
-  const bg = (u: number) => {       // paper (or dark) opens as a circle from the switch, under the flying dots
-    x.globalAlpha = 1;
-    if (toO) { x.fillStyle = DARK; x.fillRect(0, 0, W, Hh); x.fillStyle = PAPER; x.beginPath(); x.arc(org.x, org.y, eio(cl((u - 0.02) / 0.42)) * maxR, 0, 6.2832); x.fill(); }
-    else { x.fillStyle = PAPER; x.fillRect(0, 0, W, Hh); x.fillStyle = DARK; x.beginPath(); x.arc(org.x, org.y, eio(cl((u - 0.3) / 0.55)) * maxR, 0, 6.2832); x.fill(); }
-  };
+  // degrade: every other dot per slot, on both sides before pairing, so the stand-in and the flight are the same dots
+  const half = degrade() >= 1;
+  const thin = (m: Map<Slot, P[]>) => (half ? new Map([...m].map(([s, a]) => [s, a.filter((_, i) => !(i & 1))])) : m);
+  let tr: VT | undefined;
   try {
-  let led: Map<Slot, P[]>, ik: Map<Slot, P[]>;
-  if (toO) { led = collectLED(list); bg(0); document.body.appendChild(ov); H().classList.add("inking"); apply("omote"); await raf(); ik = await sampleInk(slots()); }
-  else { ik = await sampleInk(list); bg(0); document.body.appendChild(ov); H().classList.add("inking"); apply("ura"); await raf(); await raf(); led = collectLED(slots()); }
-  const pr = pairSlots(led, ik);     // by slot: a module hidden in 表 has a board on one side only (spec §6.2)
-  const dur = 1900 / (motion.speed || 1), t0 = performance.now();
-  let revealed = false;
+    const src = thin(toO ? collectLED(list) : await sampleInk(list));
+    // u = 0, one-sided: the text as dots, standing in for it until the first frame
+    dots(x, [...src.values()].flat().map((p): [P | null, P | null] => (toO ? [p, null] : [null, p])), 0, toO, 1, W);
+    ov.style.setProperty("view-transition-name", "wov");
+    document.body.appendChild(ov); H().classList.add("inking", "vt-wink");
+    tr = start.call(document, update(to));
+    try { await tr.ready; } catch { return; }
+    const t0 = performance.now(), at = `at ${org.x}px ${org.y}px`;
+    H().animate({ clipPath: [`circle(0px ${at})`, `circle(${diagOf()}px ${at})`] },
+      { duration: d(W3_REVEAL_MS), easing: EASE.inOut, fill: "both", pseudoElement: "::view-transition-new(root)" });
+    let dst: Map<Slot, P[]>;
+    if (toO) { await raf(); dst = thin(await sampleInk(slots())); } else { await raf(); await raf(); dst = thin(collectLED(slots())); }
+    // by slot: a module hidden in 表 has a board on one side only (spec §6.2)
+    const pr = toO ? pairSlots(src, dst) : pairSlots(dst, src), dur = d(W3_MS);
+    let revealed = false;
     await new Promise<void>((done, fail) => {
       const tick = (now: number) => {
         const u = Math.min(1, (now - t0) / dur);
         try {
-        if (u >= 0.8 && !revealed) { revealed = true; H().classList.remove("inking"); }
-        const fade = 1 - cl((u - 0.8) / 0.2);
-        x.clearRect(0, 0, W, Hh);
-        x.save(); x.globalAlpha = fade; bg(u); x.restore();
-        for (const [L, I] of pr) {
-          if (L && I) {
-            const v = eio(cl((u - 0.1 - (L.x / W) * 0.22) / 0.6)), k = toO ? v : 1 - v, sw = Math.sin(Math.PI * v);
-            const px = toO ? lerp(L.x, I.x, v) : lerp(I.x, L.x, v), py = (toO ? lerp(L.y, I.y, v) : lerp(I.y, L.y, v)) - sw * 6;
-            const la = (L.a ?? 1) * (1 - k) * (toO ? fade : 1);
-            if (la > 0.01) { const s = sprite(L.c, (L.r ?? 1.2) * lerp(1, 0.55, k), Math.round(((L.g ?? 1) * (1 - k) + sw * 0.8) * 4) / 4); if (s) { x.globalAlpha = la; x.drawImage(s.c, px - s.s / 2, py - s.s / 2, s.s, s.s); } }
-            const ia = k * 0.92 * fade; if (ia > 0.01) { x.globalAlpha = ia; x.fillStyle = I.c; x.fillRect(px - 0.7, py - 0.7, 1.4, 1.4); }
-          } else if (L) {          // a module hidden in 表: burns out going in, ignites late coming back
-            const v = toO ? cl((u - 0.05) / 0.3) : cl((u - 0.55) / 0.25), a = (toO ? 1 - v : v) * (L.a ?? 1);
-            if (a > 0.01) { const s = sprite(toO && v < 0.4 ? "#ffe2b0" : L.c, (L.r ?? 1.2) * (1 + (toO ? 0.5 * Math.sin(Math.PI * v) : 0)), toO ? 1 + v : 1); if (s) { x.globalAlpha = a; x.drawImage(s.c, L.x - s.s / 2, L.y - s.s / 2, s.s, s.s); } }
-          } else if (I) { const a = (toO ? cl((u - 0.5) / 0.3) : 1 - cl(u / 0.3)) * fade * 0.92; if (a > 0.01) { x.globalAlpha = a; x.fillStyle = I.c; x.fillRect(I.x - 0.7, I.y - 0.7, 1.4, 1.4); } }
-        }
-        x.globalAlpha = 1;
+          if (u >= 0.8 && !revealed) { revealed = true; H().classList.remove("inking"); }
+          x.clearRect(0, 0, W, Hh);
+          dots(x, pr, u, toO, 1 - cl((u - 0.8) / 0.2), W);
         } catch (e) { fail(e); return; }
         if (u < 1) requestAnimationFrame(tick); else done();
       };
       requestAnimationFrame(tick);
     });
+    try { await tr.finished; } catch { /* the switch happened either way */ }
   } finally {
-    ov.remove(); H().classList.remove("inking");
+    await tr?.updateCallbackDone?.catch(() => undefined);
+    ov.remove(); H().classList.remove("inking", "vt-wink");
   }
 }
-
 
 export async function toggleWorld(origin?: Element | null): Promise<void> {
   if (busy) return;
   busy = true;
   const to: World = getWorld() === "ura" ? "omote" : "ura";
   try {
-    const kind = worldFxSource();
-    if (reducedMotion()) apply(to);
-    else if (kind === "ink") {
+    if (reduced()) apply(to);
+    else if (worldFxSource() === "ink") {
       const r = origin?.getBoundingClientRect() ?? { left: window.innerWidth - 60, top: window.innerHeight - 40, width: 0, height: 0 };
       await ink(to, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    } else await vt(to, kind);
+    } else await vt(to);
   } catch (e) {
     console.error("[world] switch failed", e);     // e.g. no pseudoElement support in animate()
   } finally {
@@ -183,14 +211,4 @@ export async function toggleWorld(origin?: Element | null): Promise<void> {
   }
   // Persist whatever actually happened: a transition that failed after the flip still flipped.
   if (getWorld() === to) persist(to);
-}
-
-export function leave(go: () => void): void {
-  const el = (document.querySelector(".v2-hall") as HTMLElement | null) ?? document.body;
-  if (reducedMotion() || typeof el.animate !== "function") { go(); return; }
-  const anim = el.animate([{ opacity: 1, filter: "brightness(1)" }, { opacity: 0, filter: "brightness(1.6)" }],
-    { duration: 220 / (motion.speed || 1), fill: "forwards", easing: "ease-in" });
-  // Navigate, then drop the held fade a frame later: whatever renders next must not inherit a dark page.
-  const done = () => { go(); requestAnimationFrame(() => anim.cancel()); };
-  anim.finished.then(done, done);
 }

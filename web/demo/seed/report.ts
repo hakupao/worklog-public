@@ -1,8 +1,7 @@
 // 週報 and 周复盘: AI digests through the generator's own write-back route (so their input hashes are the server's and
 // nothing reads 待更新), weekly reviews, a few hand-edited cells, and the download history of every past week.
-import { weekRange } from "../../../server/src/jst";
 import { reportWeekOf, reportWeekRange } from "../../../server/src/report/week";
-import { ALL_DAYS, ISO_WEEKS, TODAY, addDays, iso, isoWeekOf, jstMs } from "./calendar";
+import { ALL_DAYS, TODAY, WEEKS, addDays, iso, jstMs, weekDays, weekOf } from "./calendar";
 import type { Translations } from "./i18n";
 import { OTHER, UNASSIGNED, cap, continued, smallWork } from "./phrases";
 import type { Progress } from "./progress";
@@ -121,13 +120,13 @@ export async function seedDigests(ctx: SeedCtx, prog: Progress): Promise<number>
   return written;
 }
 
-/** 周复盘 for every finished ISO week, written the Monday after from that week's numbers. */
+/** 周复盘 for every finished Sunday-first week, written the Sunday after from that week's numbers. */
 export async function seedReviews(ctx: SeedCtx, recs: SessionRec[], tr: Translations): Promise<number> {
   const R = rng("reviews");
-  const done = ISO_WEEKS.filter((w) => w < isoWeekOf(TODAY) && recs.some((r) => isoWeekOf(r.date) === w && r.minutes > 0 && r.date >= "2026-08-24"));
+  const done = WEEKS.filter((w) => w < weekOf(TODAY) && recs.some((r) => weekOf(r.date) === w && r.minutes > 0 && r.date >= "2026-08-24"));
   let prevHours: number | null = null;
   for (const week of done) {
-    const own = recs.filter((r) => !r.hide && isoWeekOf(r.date) === week);
+    const own = recs.filter((r) => !r.hide && weekOf(r.date) === week);
     const minutes = own.reduce((s, r) => s + r.minutes, 0), hours = minutes / 60;
     const cost = own.reduce((s, r) => s + (r.body.tokens.cost_usd ?? 0), 0);
     const byTask = new Map<TaskDef, number>();
@@ -181,7 +180,7 @@ export async function seedReviews(ctx: SeedCtx, recs: SessionRec[], tr: Translat
     const stats = { week, hours: Number(h1(hours)), sessions: own.length, cost_usd: Math.round(cost * 100) / 100, codex_sessions: codex,
       cache_hit: pct / 100, late_sessions: late, unlinked_minutes: unlinked, top: top.map(([x, m]) => ({ id: x.id, title: x.title.ja, minutes: m })) };
     await ctx.api("POST", "/api/reviews", { week, text: body.ja, model: "claude-haiku-4-5", stats_json: JSON.stringify(stats), machine: MACHINES.mac });
-    const at = iso(jstMs(addDays(weekRange(week)!.days[0], 7), 0, R.int(240, 900)));
+    const at = iso(jstMs(addDays(weekDays(week)!.days[0], 7), 0, R.int(240, 900)));
     await ctx.sql("UPDATE weekly_reviews SET generated_at = ?1 WHERE week = ?2", at, week);
     tr.add("weekly_review", week, "text", body, "ja", at);
     prevHours = hours;

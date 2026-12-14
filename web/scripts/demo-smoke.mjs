@@ -210,7 +210,7 @@ try {
   await rp.click("button.key.pri.pdf");
   // a composition older than the week's data asks first (.cmp-ask); then 仍然下载
   const first = await rp.waitForSelector(".demo-pv iframe, .cmp-ask", { timeout: 10_000 }).catch(() => null);
-  if (first && await first.evaluate((el) => el.matches(".cmp-ask *, .cmp-ask"))) await rp.click(".cmp-ask button.key.dim");
+  if (first && await first.evaluate((el) => el.matches(".cmp-ask *, .cmp-ask"))) await rp.click(".cmp-ask button.ov-btn:not(.p)");
   const pv = await rp.waitForSelector(".demo-pv iframe", { timeout: 10_000 }).catch(() => null);
   const sheet = pv && await (await pv.contentFrame())?.waitForSelector(".sheet", { timeout: 5000 }).catch(() => null);
   const dlRow = await rp.evaluate(() => (window.__demoApi ?? []).filter((e) => /\/pdf\?/.test(e.path)).map((e) => e.status).join(","));

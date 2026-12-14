@@ -49,6 +49,16 @@ func unique(tasks []Candidate, startDate, endDate pytime.Date, keep func(Candida
 	return &id
 }
 
+// UnderProject is whether cwd lies under any [projects] dir (Decide's auto-dir precondition).
+func UnderProject(cwd string, projects []config.Project, f pypath.Flavour) bool {
+	for _, p := range projects {
+		if f.RelativeTo(cwd, p.Dir) {
+			return true
+		}
+	}
+	return false
+}
+
 // Decide is decide_core. start/end are the session's first and last message (nil: no messages).
 //
 //   - auto-dir: cwd is under a [projects] dir (the deepest; on a tie the first in config.toml order)

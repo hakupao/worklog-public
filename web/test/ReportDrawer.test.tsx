@@ -49,10 +49,11 @@ const page = (hash: string, lang?: Lang) => {
   window.location.hash = hash;
   return render(<V2TestProvider lang={lang}><ReportPage /><ToastHost /></V2TestProvider>);
 };
-const dw = () => document.querySelector<HTMLElement>(".v2-drawer.on .rp-dw");
+/** The open drawer content (an exiting drawer keeps its last content, inert: not this). */
+const dw = () => document.querySelector<HTMLElement>(".ov-drawer[data-ov]:not([data-ov=exit]) .rp-dw");
 const open = async (hash: string, lang?: Lang) => {
   const r = page(hash, lang);
-  await waitFor(() => expect(dw()?.querySelector(".dw-title")).toBeTruthy());
+  await waitFor(() => expect(dw()?.querySelector(".ov-hd .ttl")).toBeTruthy());
   return r;
 };
 const ledCell = (c: Element, cell: string) => c.querySelector<HTMLElement>(`.rp-days .cell[data-cell="${cell}"]`);
@@ -60,7 +61,7 @@ const writes = (s: ReturnType<typeof rpServer>) => s.calls.map((c) => `${c.metho
 const btn = (name: string) => screen.getByRole("button", { name });
 const type = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-const toasts = () => [...document.querySelectorAll(".toast")].map((e) => (e.textContent ?? "").replace(/✕$/, ""));
+const toasts = () => [...document.querySelectorAll(".ov-toast")].map((e) => e.querySelector(".m")?.textContent ?? "");
 const put = (row_key: string, column: string, value: string) => `PUT ${JSON.stringify({ sheet: "days", row_key, column, value })}`;
 const del = (row_key: string, column: string) => `DELETE sheet=days&row_key=${row_key}&column=${column}`;
 
@@ -72,14 +73,14 @@ describe("格子抽屉 — opening and closing", () => {
     serve();
     const { container } = await open("#/v2/report?cell=T20260901-01|2026-09-28");
     const d = dw()!;
-    expect(d.querySelector(".dw-h .code")).toBeNull();                       // B3b: no duplicate chip after the L badge
-    expect(d.querySelector(".dw-h .tcode")!.textContent).toBe("0901-01");    // the code as plain text
-    const hb = await within(d.querySelector(".dw-h") as HTMLElement).findByRole("img", { name: "0901-01" });
+    expect(d.querySelector(".dw-sub .code")).toBeNull();                     // B3b: no duplicate chip after the L badge
+    expect(d.querySelector(".dw-sub .tcode")!.textContent).toBe("0901-01");    // the code as plain text
+    const hb = await within(d.querySelector(".dw-sub") as HTMLElement).findByRole("img", { name: "0901-01" });
     expect(hb.getAttribute("height")).toBe("56");
-    expect(d.querySelector(".dw-h .dt")!.textContent).toBe("9/28（周一）");
-    expect(d.querySelector(".dw-title")!.textContent).toBe("alpha 改修");
-    expect(d.querySelector(".dw-title")!.getAttribute("lang")).toBeNull();   // data text inherits the display language (S1)
-    expect(d.querySelector(".dw-sub")!.textContent).toBe("日別作業");
+    expect(d.querySelector(".dw-sub .dt")!.textContent).toBe("9/28（周一）");
+    expect(d.querySelector(".ov-hd .ttl")!.textContent).toBe("alpha 改修");
+    expect(d.querySelector(".ov-hd .ttl")!.getAttribute("lang")).toBeNull();   // data text inherits the display language (S1)
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("日別作業");
     expect(d.querySelectorAll(".ent")).toHaveLength(1);
     const minutes = screen.getByLabelText<HTMLInputElement>(MIN28);
     expect(minutes.value).toBe("60");
@@ -92,7 +93,7 @@ describe("格子抽屉 — opening and closing", () => {
     const ss = [...d.querySelectorAll(".dw-b > .ss")].map((e) => e.textContent);
     expect(ss).toEqual(["10:00–11:00MAC · 60 分钟帳票の修正", "补记WIN · 10 分钟電話で確認"]);
     // the cell is drawn by now: closing puts the focus on its LED half
-    fireEvent.click(btn("关闭"));
+    fireEvent.click(screen.getByRole("button", { name: /关闭/ }));
     expect(readRp(window.location.hash).cell).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(ledCell(container, C28)));
     expect(dw()).toBeNull();
@@ -105,10 +106,10 @@ describe("格子抽屉 — opening and closing", () => {
     const c = ledCell(container, "-|2026-09-29")!;
     c.focus();
     fireEvent.click(c);
-    await waitFor(() => expect(dw()?.querySelector(".dw-title")!.textContent).toBe("未割当"));
-    expect(dw()!.querySelector(".dw-title")!.getAttribute("lang")).toBeNull();
-    expect(dw()!.querySelector(".dw-h .tcode")!.textContent).toBe("--");
-    fireEvent.keyDown(dw()!.closest(".v2-drawer")!, { key: "Escape" });
+    await waitFor(() => expect(dw()?.querySelector(".ov-hd .ttl")!.textContent).toBe("未割当"));
+    expect(dw()!.querySelector(".ov-hd .ttl")!.getAttribute("lang")).toBeNull();
+    expect(dw()!.querySelector(".dw-sub .tcode")!.textContent).toBe("--");
+    fireEvent.keyDown(dw()!.closest(".ov-drawer")!, { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(c));
 
     fireEvent.click(ledCell(container, "T20260901-01|2026-10-02")!);
@@ -128,7 +129,7 @@ describe("格子抽屉 — opening and closing", () => {
     serve();
     const { unmount } = page("#/v2/report?cell=T29990101-01|2026-09-28");
     await waitFor(() => expect(dw()?.textContent).toContain("没有这一格"));
-    fireEvent.click(btn("关闭"));
+    fireEvent.click(screen.getByRole("button", { name: /关闭/ }));
     expect(readRp(window.location.hash).cell).toBeNull();
     unmount();
 
@@ -136,6 +137,21 @@ describe("格子抽屉 — opening and closing", () => {
     s.failNext((m, u) => (u.startsWith("/api/weeks/") ? new Promise<Response>(() => {}) : null));
     page("#/v2/report?cell=T20260901-01|2026-09-28");
     await waitFor(() => expect(dw()?.querySelector("[role=status]")?.textContent).toBe("读取中…"));
+  });
+});
+
+describe("格子抽屉 on the B grammar (overlays Task 4)", () => {
+  it("kicker + title in the head, code and date under it, 保存 / 取消 in the bar", async () => {
+    serve();
+    await open("#/v2/report?cell=T20260901-01|2026-09-28");
+    const d = dw()!;
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("日別作業");
+    expect(d.querySelector(".ov-hd .ttl")!.textContent).toBe("alpha 改修");
+    expect(d.querySelector(".dw-sub .tcode")!.textContent).toBe("0901-01");
+    expect(d.querySelector(".dw-sub .dt")!.textContent).toBe("9/28（周一）");
+    const bar = d.querySelector<HTMLElement>(".ov-bar")!;
+    expect([...bar.querySelectorAll("button.ov-btn")].map((b) => b.textContent)).toEqual(["保存", "取消"]);
+    expect(within(bar).getByRole("button", { name: "保存" }).classList.contains("p")).toBe(true);
   });
 });
 
@@ -195,7 +211,7 @@ describe("格子抽屉 — writes", () => {
     await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>(TXT28).value).toBe("帳票の修正"));
     expect(screen.queryByRole("button", { name: "恢复自动值" })).toBeNull();
     // the typing went with the restore: closing writes nothing more
-    fireEvent.click(btn("关闭"));
+    fireEvent.click(screen.getByRole("button", { name: /关闭/ }));
     await settle();
     expect(writes(s)).toHaveLength(2);
   });
@@ -240,7 +256,7 @@ describe("格子抽屉 — minutes typed over with text (group review B3)", () =
     expect(ink(ledCell(container, C28))).toBe("半日");
     expect(ledCell(container, C28)!.getAttribute("aria-label")).toContain("半日");
     expect(screen.getByLabelText<HTMLInputElement>(MIN28).value).toBe("半日");
-    fireEvent.click(btn("关闭"));
+    fireEvent.click(screen.getByRole("button", { name: /关闭/ }));
     await settle();
     expect(s.calls).toEqual([]);
   });
@@ -355,7 +371,7 @@ describe("格子抽屉 — closing keeps what was typed", () => {
     window.location.hash = "#/v2/report?cell=T20260901-01|2026-09-30";
     await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>(TXT30).value).toBe("テスト"));
     type(screen.getByLabelText(MIN30), "120");
-    fireEvent.click(document.querySelector(".v2-scrim")!);
+    fireEvent.click(document.querySelector(".ov-scrim")!);
     await waitFor(() => expect(writes(s)).toEqual([put(K28, "text", "Esc で閉じた"), put(K30, "minutes", "120")]));
     await settle();
 
@@ -388,7 +404,7 @@ describe("格子抽屉 — closing keeps what was typed", () => {
     await open("#/v2/report?cell=T20260901-01|2026-09-28", "ja");
     type(screen.getByLabelText("分 10:00–11:00 MAC"), "abc");
     type(screen.getByLabelText(TXT28), "残す");
-    fireEvent.click(btn("閉じる"));
+    fireEvent.click(screen.getByRole("button", { name: /閉じる/ }));
     await waitFor(() => expect(writes(s)).toEqual([put(K28, "text", "残す")]));
     expect(toasts()).toContain("保存されなかった入力があります：形式が正しくないか、その行がこのセルにもうありません");
   });
@@ -442,7 +458,7 @@ describe("格子抽屉 — one block per source", () => {
   it("each entry has its own 作業内容 and minutes; one 保存 sends the changed fields in order", async () => {
     const s = serveSite();
     await open("#/v2/report?cell=T20260901-01|2026-09-28");
-    expect(dw()!.querySelector(".dw-sub")!.textContent).toBe("日別作業");
+    expect(dw()!.querySelector(".ov-hd .k")!.textContent).toBe("日別作業");
     const ents = [...dw()!.querySelectorAll(".ent")];
     expect(ents.map((e) => e.querySelector(".ss")!.textContent)).toEqual(["10:00–11:00MAC · 60 分钟", "13:00–13:30MAC · 30 分钟"]);
     const m2 = screen.getByLabelText<HTMLInputElement>("分钟 13:00–13:30 MAC");
@@ -495,7 +511,7 @@ describe("格子抽屉 — one block per source", () => {
     serveSite();
     await open("#/v2/report?cell=T20260901-01|2026-09-30", "ja");
     expect(dw()!.querySelector(".xday")!.textContent).toBe("このセッションは日をまたぐため、修正は 9/29 のセルにも反映されます");
-    expect(dw()!.querySelector(".dw-h .dt")!.textContent).toBe("9/30（水）");
+    expect(dw()!.querySelector(".dw-sub .dt")!.textContent).toBe("9/30（水）");
   });
 });
 
@@ -597,7 +613,7 @@ describe("格子抽屉 — 表世界", () => {
     serve();
     await open("#/v2/report?cell=T20260901-01|2026-09-28");
     expect(document.documentElement.getAttribute("data-world")).toBe("omote");
-    expect(dw()!.querySelector(".dw-title")!.textContent).toBe("alpha 改修");
+    expect(dw()!.querySelector(".ov-hd .ttl")!.textContent).toBe("alpha 改修");
     expect(screen.getByLabelText(MIN28)).toBeTruthy();
   });
 });

@@ -1,8 +1,8 @@
 // The demo's calendar: about eight weeks of work ending at DEMO_NOW, in Asia/Tokyo. Day / week math is the server's own
 // (server/src/jst.ts, server/src/report/week.ts), so the seed and the pages agree on every boundary.
-import { addDays, isoWeekOf, jstDate } from "../../../server/src/jst";
+import { addDays, jstDate, weekDays, weekOf } from "../../../server/src/jst";
 
-export { addDays, isoWeekOf, jstDate };
+export { addDays, jstDate, weekDays, weekOf };
 
 /** DEMO_NOW = 2026-10-15T15:20:00+09:00, a Thursday afternoon. */
 export const TODAY = "2026-10-15";
@@ -44,5 +44,5 @@ export const naive = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().
 /** "YYYYMMDD-HHMMSS" in JST, the stamp server/src/plans/ids.ts puts in plan ids. */
 export const stamp = (ms: number) => naive(ms).replace(/[-:]/g, "").replace("T", "-");
 
-/** ISO weeks (Mon–Sun) that hold demo days, oldest first: 2026-W34 … 2026-W42. */
-export const ISO_WEEKS = [...new Set(ALL_DAYS.map(isoWeekOf))];
+/** Sunday-first weeks (Sun–Sat, server weekOf) that hold demo days, oldest first: 2026-W34 … 2026-W42. */
+export const WEEKS = [...new Set(ALL_DAYS.map(weekOf))];

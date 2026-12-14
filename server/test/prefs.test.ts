@@ -211,4 +211,24 @@ describe("prefs", () => {
     const r = await body(await put({ ...older, lang: "en" }));
     expect(r.cal).toEqual({ payday: 10, breaks: [] });
   });
+
+  it("a PUT without anim (a tab on an older bundle) keeps the stored anim; one with anim replaces it", async () => {
+    await put({ ...DEFAULTS, anim: "off" });
+    const { anim: _, ...old } = DEFAULTS as Record<string, unknown>;
+    expect((await body(await put(old))).anim).toBe("off");
+    expect((await body(await put({ ...DEFAULTS, anim: "on" }))).anim).toBe("on");
+    expect((await put({ ...DEFAULTS, anim: "maybe" })).status).toBe(400);
+  });
+
+  it("worldFx keeps accepting all four stored values", async () => {
+    for (const w of ["scan", "ink", "flip", "print"]) expect((await put({ ...DEFAULTS, worldFx: w })).status).toBe(200);
+  });
+
+  it("a stored row without anim reads back as on", async () => {
+    const { anim: _, ...old } = DEFAULTS as Record<string, unknown>;
+    await (env as any).DB.prepare("INSERT INTO prefs (id, json, updated_at) VALUES (1, ?1, ?2)")
+      .bind(JSON.stringify({ ...old, lang: "ja" }), new Date().toISOString()).run();
+    const r = await body(await api("/api/prefs"));
+    expect([r.lang, r.anim]).toEqual(["ja", "on"]);
+  });
 });

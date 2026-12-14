@@ -1,7 +1,8 @@
 // The two ECharts themes and fill helpers (U13/U19; lab page-stats-echarts.js registerTheme / dots / fillOf).
 // No echarts import: views build their options with these without pulling the ECharts chunk.
 import { PITCH } from "../../../led/lattice";
-import type { World } from "../../../prefs/types";
+import { d, DUR } from "../../../motion/tokens";
+import type { Glyph, World } from "../../../prefs/types";
 import { inkOf as deepen } from "../../../ui/palette";
 import { glyphDataUrl, type TaskSil } from "../../../ui/taskGlyph";
 
@@ -9,6 +10,44 @@ import { glyphDataUrl, type TaskSil } from "../../../ui/taskGlyph";
 export type EChartsOptionLike = Record<string, unknown>;
 
 const PX = '"fp12-sc","fp12-jp",monospace';
+/** 里's pixel face for one script, its own cut first: a Han glyph both cuts have takes the first face's form, so 日本語
+ *  must list fp12-jp first (直 角 骨 in their Japanese form). PX (zh first) is what the theme carries. */
+export const pxOf = (glyph: Glyph): string => (glyph === "ja" ? '"fp12-jp","fp12-sc",monospace' : PX);
+const AXES = ["xAxis", "yAxis", "radiusAxis", "angleAxis", "singleAxis", "parallelAxis"] as const;
+const plain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+/** A copy with every PX swapped for `face`; functions and class instances kept by reference (plain objects, e.g. the
+ *  dot patterns from dots(), are copied — zrender caches patterns per element, so a copy is harmless). */
+function swapFace(v: unknown, face: string): unknown {
+  if (v === PX) return face;
+  if (Array.isArray(v)) return v.map((x) => swapFace(x, face));
+  if (!plain(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swapFace(x, face)]));
+}
+const withFont = (o: unknown, key: string, face: string): Record<string, unknown> => {
+  const r = { ...(plain(o) ? o : {}) }, cur = plain(r[key]) ? (r[key] as Record<string, unknown>) : {};
+  r[key] = { ...cur, fontFamily: cur.fontFamily === undefined || cur.fontFamily === PX ? face : cur.fontFamily };
+  return r;
+};
+/** 里's option in the script's pixel face (call only in 里). The theme is fixed at `init`, once per world (ECharts 5's
+ *  setTheme is private), so the option itself carries the face for every text the theme gives PX: the global
+ *  textStyle, each axis's labels and name, graph labels; and for 日本語 any PX a view wrote is swapped. Set for 中文 too:
+ *  a language switch merges the new option into the chart (EChart.tsx tween), so a face the 日本語 option set would
+ *  otherwise stay after switching back. */
+export function withPixelFace(o: EChartsOptionLike, glyph: Glyph): EChartsOptionLike {
+  const face = pxOf(glyph), r = (face === PX ? { ...o } : swapFace(o, face)) as Record<string, unknown>;
+  Object.assign(r, withFont(r, "textStyle", face));
+  for (const k of AXES) {
+    const one = (a: unknown) => withFont(withFont(a, "axisLabel", face), "nameTextStyle", face);
+    if (Array.isArray(r[k])) r[k] = (r[k] as unknown[]).map(one);
+    else if (plain(r[k])) r[k] = one(r[k]);
+  }
+  if (Array.isArray(r.series)) r.series = r.series.map((x) => (plain(x) && x.type === "graph" ? withFont(x, "label", face) : x));
+  return r;
+}
+/** The tip body's proportional face (v2.css --zh / --ja): in 里 only the kicker line is lit (EChart.tsx portals a Lit into
+ *  .m), the heading and body stay type (spec §2.6) — the box's inline font must not be the pixel cut. */
+const TIP_FONT = '"Noto Sans SC","Noto Sans JP","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif';
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 
 /** 里's fill: a lit LED dot on a PITCH tile (an image twice that size drawn at half scale), so any area becomes a dot
@@ -58,7 +97,7 @@ const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"
 export const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ESC[c]);
 
 /** A tooltip body in the page's tip classes: heading, figure, small line — each plain text, escaped (F1: ECharts
- *  renders the tip as HTML, and a task title can hold `<select>` or `List<String>`). */
+ *  renders the tip as HTML, and a task title can hold a tag such as `<b>` or `List<String>`). */
 export const tipHtml = (h: string, m?: string, s?: string, lead = "") =>
   `<div class="h">${lead}${esc(h)}</div>${m ? `<div class="m">${esc(m)}</div>` : ""}${s ? `<div class="s">${esc(s)}</div>` : ""}`;
 
@@ -67,7 +106,22 @@ export const tipImg = (url: string | null) => (url ? `<img class="tbimg" src="${
 /** A task image getter for the tooltips: the badge image url, or null while it is not made. */
 export type TipImgFn = (id: string) => string | null;
 
-/** The theme for `init` (里: transparent over the dot field, pixel-font labels, dotted grid, glass tip; 表: paper ink,
+/** The tooltip box per world (B grammar, spec §2.6): the overlay window's own colours, square, 1px frame. The views set
+ *  only trigger and formatter; EChart merges this into every option, so a world switch re-themes it with the series.
+ *  `className` lets the page's .ov-tip rules style the .h/.m/.s the formatters emit. */
+export function tooltipOf(world: World): EChartsOptionLike {
+  const ura = world === "ura";
+  return {
+    className: "ov-tip", confine: true, padding: [10, 12], borderWidth: 1,
+    // T1: moves like the page's Tip (DUR.tap, speed-scaled; ECharts takes seconds). Its default curve is already EASE.out.
+    transitionDuration: d(DUR.tap) / 1000,
+    backgroundColor: ura ? "#07080a" : "#fbfbfa", borderColor: ura ? "rgba(255,181,71,.5)" : "#0f1c2e",
+    textStyle: ura ? { color: "#f0e2cc", fontFamily: TIP_FONT, fontSize: 12.5 } : { color: "#0f1c2e", fontSize: 12.5 },
+    extraCssText: `border-radius:0;box-shadow:${ura ? "0 14px 30px -12px #000" : "0 12px 24px -12px rgba(15,28,46,.55)"}`,
+  };
+}
+
+/** The theme for `init` (里: transparent over the dot field, pixel-font labels, dotted grid; 表: paper ink,
  *  hairline grid, the page's body font, read when the chart is built). */
 export function themeOf(world: World): EChartsOptionLike {
   if (world === "ura") {
@@ -81,10 +135,6 @@ export function themeOf(world: World): EChartsOptionLike {
       color: ["#ffad3a", "#ffe2b8", "#c98a3a", "#bfe6ff"], backgroundColor: "transparent",
       textStyle: { fontFamily: PX, fontSize: 12, color: "#c99a5a" },
       categoryAxis: axis, valueAxis: axis, logAxis: axis, timeAxis: axis,
-      tooltip: {
-        backgroundColor: "rgba(14,15,20,.82)", borderWidth: 0, padding: [10, 14], textStyle: { color: "#ffe2b8", fontFamily: PX, fontSize: 12 },
-        extraCssText: "border-radius:16px;backdrop-filter:blur(8px) saturate(1.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 18px 40px rgba(0,0,0,.5)",
-      },
       graph: { label: { color: "#ffe2b8", fontFamily: PX } },
     };
   }
@@ -96,10 +146,6 @@ export function themeOf(world: World): EChartsOptionLike {
     color: ["#0f1c2e", "#5b6573", "#97a1ae", "#0e7c86"], backgroundColor: "transparent",
     textStyle: { fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 11, color: "#5b6573" },
     categoryAxis: axis, valueAxis: axis, logAxis: axis, timeAxis: axis,
-    tooltip: {
-      backgroundColor: "rgba(255,255,255,.88)", borderWidth: 0, padding: [10, 14], textStyle: { color: "#0f1c2e" },
-      extraCssText: "border-radius:16px;backdrop-filter:blur(8px);box-shadow:0 0 0 1px rgba(15,28,46,.08),0 14px 30px rgba(15,28,46,.12)",
-    },
   };
 }
 

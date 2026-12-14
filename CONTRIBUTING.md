@@ -72,9 +72,10 @@ node --test 'scripts/*.test.mjs'          # from the repository root
 bash scripts/tests/install-skill-render.sh
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same commands on every push to `main` and every pull request, and only
-the jobs whose directories changed. The Go job also runs on Windows, cross-compiles for Windows and macOS, and
-checks `scripts/release-wl.sh`. CI needs no secrets: the server tests run in a local workerd with D1 built from
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, and only the parts whose
+files changed. Its time-zone rerun covers the `.ts` logic tests (`test-tz.mjs --pure`); `tz-weekly.yml` runs the
+full `npm test` set of zones once a week. The Go job cross-compiles for Windows and macOS and checks
+`scripts/release-wl.sh`; it also runs on Windows for `wl-v*` tags and manual runs. CI needs no secrets: the server tests run in a local workerd with D1 built from
 `server/migrations/`, and `server/vitest.config.ts` generates the Cloudflare Access test keys on the spot.
 
 ## D1 migrations
@@ -88,6 +89,13 @@ cd server && npm run db:migrate          # wrangler d1 migrations apply DB --rem
 
 `npm run deploy` does this for you. Cloudflare Workers Builds (deploy on push) does not: its build token has no D1
 permission, so new code would start against the old schema.
+
+## Debugging a failure
+
+Start with `wl diag` (or `wl diag <id>` for the error id shown in the UI): it lists recent failures, slow requests and
+unfinished runs with the Worker version they ran on. Design: `docs/design/2026-11-02-diagnostics-design.md`.
+
+排查手册：`docs/ops.md` §7（仅私有仓库）
 
 ## Commit messages
 

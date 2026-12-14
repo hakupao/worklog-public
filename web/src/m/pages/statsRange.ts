@@ -2,7 +2,7 @@ import { weekDates, weekOfDate } from "../../lib/jst";
 import { addDays } from "../../predict/time";
 import type { StatsRange } from "../route";
 
-/** 今天 / 本周 (ISO, Mon–Sun) / 本月 (calendar), as Tokyo dates. */
+/** 今天 / 本周 (the whole Sun–Sat week, lib/jst) / 本月 (calendar), as Tokyo dates. */
 export function rangeDates(range: StatsRange, today: string): { from: string; to: string } {
   if (range === "today") return { from: today, to: today };
   if (range === "week") { const d = weekDates(weekOfDate(today)); return { from: d[0], to: d[6] }; }
@@ -15,7 +15,7 @@ export function datesOf(from: string, to: string): string[] {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
-/** The ISO weeks whose timelines cover [from, to], in order. */
+/** The week keys (Sun–Sat) whose timelines cover [from, to], in order. */
 export function weeksOf(from: string, to: string): string[] {
   const out: string[] = [];
   for (const d of datesOf(from, to)) { const w = weekOfDate(d); if (out[out.length - 1] !== w) out.push(w); }

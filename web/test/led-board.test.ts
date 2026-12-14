@@ -73,6 +73,8 @@ describe("Board in jsdom (no canvas 2D)", () => {
   });
   it("an overflowing line scrolls only while hovered", () => {
     vi.stubGlobal("requestAnimationFrame", () => 1);
+    // a laid-out box: a board with no dots across (nx = 0) never overflows (motion r2b 设计 §6.2)
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 60, height: 30, right: 60, bottom: 30, x: 0, y: 0, toJSON() {} } as DOMRect);
     const b = new Board(cv(), { marquee: true });
     b.cur = { w: 999, h: 10, col: [], kc: new Int16Array(0), nk: 0 };
     expect(b.overflows()).toBe(false);
@@ -90,6 +92,40 @@ describe("Board in jsdom (no canvas 2D)", () => {
     b.frame(1e9);                       // finish
     b.set("二", { fx: "roll" });
     expect(b.t).toBe(1);
+  });
+});
+
+describe("Board timing options (delay / dur / retime)", () => {
+  const cv = () => document.body.appendChild(document.createElement("canvas"));
+  it("dur sets one set's length; the next plain roll is back to 460", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    const b = new Board(cv());
+    b.set("一", { fx: "roll", dur: 260 });
+    expect(b.duration()).toBe(260);
+    b.set("二", { fx: "roll" });
+    expect(b.duration()).toBe(460);
+    b.dispose();
+  });
+  it("delay: until it passes the board shows the previous frame; then it plays", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    const b = new Board(cv());
+    b.set("一", { fx: "roll", fromBlank: true, delay: 100 });
+    b.frame(1050);
+    expect(b.t).toBeLessThanOrEqual(0);
+    b.frame(1150);
+    expect(b.t).toBeGreaterThan(0);
+    b.dispose();
+  });
+  it("retime(ms) moves the start to the set time + ms", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    const b = new Board(cv());
+    b.set("一", { fx: "roll", fromBlank: true, dur: 260, delay: 180 });
+    expect(b.t0).toBe(1180);
+    b.retime(40);
+    expect(b.t0).toBe(1040);
+    b.dispose();
   });
 });
 

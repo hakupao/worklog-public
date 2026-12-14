@@ -24,7 +24,10 @@ describe("calendar core (prototype reference 2026-10-20)", () => {
     expect(list.map((x) => x.kind)).toEqual(["payday", "weekend", "monthEnd", "holiday", "break"]);
   });
   it("ephemeris", () => {
-    expect(c.ephemeris("2026-10-20")).toEqual({ isoWeek: 43, fy: 2026, fq: 3, wareki: "令和8年" });
+    expect(c.ephemeris("2026-10-20")).toEqual({ week: 43, fy: 2026, fq: 3, wareki: "令和8年" });
+    // Sunday-first weeks: a Sunday belongs to the week of the Monday after it
+    expect(c.ephemeris("2026-10-25").week).toBe(44);
+    expect(c.ephemeris("2026-10-24").week).toBe(43);
   });
   it("sun and period", () => {
     const st = sunTimes("2026-10-20");
@@ -59,13 +62,16 @@ describe("offDay", () => {
 });
 
 describe("monthGrid", () => {
-  it("rows and padding", () => {
+  it("rows and padding, Sunday first", () => {
     expect(c.monthGrid("2026-08-10").length).toBe(6);
     const oct = c.monthGrid("2026-10-20");
     expect(oct.length).toBe(5);
-    expect(oct[0].slice(0, 3)).toEqual([null, null, null]);
-    expect(oct[0][3]).toMatchObject({ date: "2026-10-01", d: 1, dow: 4 });
+    expect(oct[0].slice(0, 4)).toEqual([null, null, null, null]);
+    expect(oct[0][4]).toMatchObject({ date: "2026-10-01", d: 1, dow: 4 });
     expect(oct.every((w) => w.length === 7)).toBe(true);
+    expect(oct[1][0]).toMatchObject({ date: "2026-10-04", dow: 7 });   // a row runs Sunday → Saturday
+    expect(oct[1][6]).toMatchObject({ date: "2026-10-10", dow: 6 });
+    expect(c.monthGrid("2026-11-10")[0][0]).toMatchObject({ date: "2026-11-01" });   // a month starting on Sunday: no padding
   });
   it("marks today, future, off and holiday", () => {
     const cells = c.monthGrid("2026-10-20").flat().filter((x) => x !== null);
@@ -75,6 +81,12 @@ describe("monthGrid", () => {
     expect(cells.find((x) => x!.date === "2026-10-21")!.future).toBe(true);
     expect(cells.find((x) => x!.date === "2026-10-12")).toMatchObject({ off: true, holiday: "スポーツの日" });
     expect(cells.find((x) => x!.date === "2026-10-25")).toMatchObject({ off: true, dow: 7, holiday: null });
+  });
+  it("kinds: 祝日 / weekend / working day", () => {
+    const cells = c.monthGrid("2026-10-20").flat();
+    expect(cells.find((x) => x?.date === "2026-10-12")).toMatchObject({ kind: "holiday" });   // スポーツの日, a Monday
+    expect(cells.find((x) => x?.date === "2026-10-24")).toMatchObject({ kind: "weekend" });
+    expect(cells.find((x) => x?.date === "2026-10-19")).toMatchObject({ kind: null });
   });
 });
 
@@ -98,6 +110,13 @@ describe("breaks", () => {
     expect(c.isOff("2026-12-28")).toBe(false);
     expect(c.isOff("2027-01-04")).toBe(false);
     expect(c.isOff("2027-08-14")).toBe(true);
+  });
+  it("kind precedence: 祝日 over break over weekend", () => {
+    expect(c.kindOf("2027-01-01")).toBe("holiday");   // 元日, inside 年末年始
+    expect(c.kindOf("2026-12-30")).toBe("break");     // a Wednesday
+    expect(c.kindOf("2027-01-02")).toBe("break");     // a Saturday inside the break
+    expect(c.kindOf("2026-12-26")).toBe("weekend");
+    expect(c.kindOf("2026-12-28")).toBeNull();
   });
   it("inside a break the next one is shown", () => {
     expect(c.countdowns("2026-12-30").find((x) => x.kind === "break")).toMatchObject({ date: "2027-04-29", name: { ja: "GW" } });

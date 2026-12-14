@@ -5,7 +5,7 @@ import { langOf, type Lang } from "../i18n/langs";
 import type { Entity } from "../i18n/registry";
 import { dropUnchanged, localize, localizeTaskRefs } from "../i18n/store";
 import { translateSoon } from "../i18n/sweep";
-import { isoWeekOf, jstNow } from "../jst";
+import { weekOf, jstNow } from "../jst";
 import { newId } from "../plans/ids";
 import { parseTasks, replaceLinks, tasksJson, uniqueIds, unknownTasks, type TaskRef } from "../plans/tasks";
 import { PlanItemCreate, PlanItemPatch, invalid } from "../schemas";
@@ -39,7 +39,7 @@ export function planItemOut(row: PlanItemRow, today: string) {
     ...rest,
     tasks,
     effective: effectiveDaily(row, tasks, today),
-    stale: row.horizon === "week" && row.status === "active" && row.week !== null && row.week < isoWeekOf(today),
+    stale: row.horizon === "week" && row.status === "active" && row.week !== null && row.week < weekOf(today),
   };
 }
 
@@ -87,7 +87,7 @@ planItems.post("/", async (c) => {
     db.prepare(
       `INSERT INTO plan_items (id, horizon, text, status, week, until_date, sort, created_at, updated_at)
        VALUES (?1, ?2, ?3, 'active', ?4, ?5, 0, ?6, ?6)`,
-    ).bind(id, p.horizon, p.text, p.horizon === "week" ? isoWeekOf(today) : null,
+    ).bind(id, p.horizon, p.text, p.horizon === "week" ? weekOf(today) : null,
       p.horizon === "daily" ? p.until_date : null, now),
     ...taskIds.map((t) => db.prepare("INSERT INTO plan_item_tasks (plan_item_id, task_id) VALUES (?1, ?2)").bind(id, t)),
   ]);
@@ -122,7 +122,7 @@ planItems.patch("/:id", async (c) => {
   const patch: Record<string, unknown> = { ...fields };
   // Horizon moves own the week column: into 本周 = this week (unless the caller named one), out of it = none.
   if (fields.horizon !== undefined) {
-    if (fields.horizon === "week") patch.week = fields.week ?? isoWeekOf(today);
+    if (fields.horizon === "week") patch.week = fields.week ?? weekOf(today);
     else patch.week = null;
     if (fields.horizon !== "daily") patch.until_date = null;
   }

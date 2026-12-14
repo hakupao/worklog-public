@@ -3,9 +3,9 @@
 // <Home>/tiers.jsonl, and a fresh summarize.Summarize of the log as it is now, through the local
 // `claude`. It makes no HTTP call and writes nothing.
 //
-//	WORKLOG_ROOT=<repo> go -C collector run ./tools/sumaudit [--claude-root DIR] [--codex-root DIR] KEY...
+//	WORKLOG_ROOT=<repo> go -C collector run ./tools/sumaudit [--claude-root DIR] [--codex-root DIR] [--antigravity-root DIR] KEY...
 //
-// KEY is "claude-code:<session id>" or "codex:<session id>", as in harvest_state.json. The config
+// KEY is "claude-code:<session id>", "codex:<session id>" or "antigravity:<session id>", as in harvest_state.json. The config
 // (WORKLOG_ROOT, WORKLOG_HOME) is read as `wl` reads it, for Home and summarize_model.
 package main
 
@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hakupao/worklog/collector/internal/antigravity"
 	"github.com/hakupao/worklog/collector/internal/claudecode"
 	"github.com/hakupao/worklog/collector/internal/codex"
 	"github.com/hakupao/worklog/collector/internal/config"
@@ -38,11 +39,12 @@ func run(args []string, env *rt.Env, runner llm.Runner) int {
 	fs.SetOutput(env.Stderr)
 	claudeRoot := fs.String("claude-root", claudecode.DefaultRoot(env.Home), "Claude logs root")
 	codexRoot := fs.String("codex-root", codex.DefaultRoot(env.Home), "Codex sessions root (archived_sessions/ is its sibling)")
+	agRoot := fs.String("antigravity-root", antigravity.DefaultRoot(env.Home), "Antigravity conversations root")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintln(env.Stderr, "usage: sumaudit [--claude-root DIR] [--codex-root DIR] KEY...")
+		fmt.Fprintln(env.Stderr, "usage: sumaudit [--claude-root DIR] [--codex-root DIR] [--antigravity-root DIR] KEY...")
 		return 2
 	}
 	cfg, err := config.Load(env)
@@ -79,7 +81,7 @@ func run(args []string, env *rt.Env, runner llm.Runner) int {
 			status = 1
 			continue
 		}
-		raw := parse(agent, id, path, *claudeRoot, *codexRoot, env)
+		raw := parse(agent, id, path, *claudeRoot, *codexRoot, *agRoot, env)
 		if raw == nil {
 			fmt.Fprintf(out, "log: %s does not yield session %s\n", path, id)
 			status = 1
@@ -94,7 +96,7 @@ func run(args []string, env *rt.Env, runner llm.Runner) int {
 }
 
 // parse reads the one log at path through the stat-first seam and returns its session with id.
-func parse(agent, id, path, claudeRoot, codexRoot string, env *rt.Env) *session.RawSession {
+func parse(agent, id, path, claudeRoot, codexRoot, agRoot string, env *rt.Env) *session.RawSession {
 	var found *session.RawSession
 	keep := func(p string, _ float64) bool { return p == path }
 	yield := func(raw *session.RawSession) {
@@ -107,6 +109,8 @@ func parse(agent, id, path, claudeRoot, codexRoot string, env *rt.Env) *session.
 		claudecode.IterSessionsFiltered(claudeRoot, nil, claudecode.Filter{Keep: keep}, env, yield)
 	case "codex":
 		codex.IterSessionsFiltered(codexRoot, nil, codex.Filter{Keep: keep}, env, yield)
+	case "antigravity":
+		antigravity.IterSessionsFiltered(agRoot, nil, antigravity.Filter{Keep: keep}, env, yield)
 	}
 	return found
 }

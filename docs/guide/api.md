@@ -62,7 +62,7 @@ clients; there is no stability promise beyond what those two need.
 |--------|------|---------|
 | GET | `/api/sessions?unlinked=1` | Visible sessions with no task (or whose task no longer exists), across all weeks. Only `unlinked=1` is supported. |
 | PATCH | `/api/sessions/:id` | Edit the summary, minutes, hidden flag or linked task. A link made by hand is never overwritten by the collector. |
-| GET | `/api/weeks/:week/timeline` | One week's timeline. `?include_hidden=1` includes hidden sessions. |
+| GET | `/api/weeks/:week/timeline` | One week's timeline, `days` running Sunday to Saturday. `?include_hidden=1` includes hidden sessions. |
 
 ## Collector ingest
 
@@ -89,6 +89,8 @@ clients; there is no stability promise beyond what those two need.
 | DELETE | `/api/day-plan-items/:id?updated_at=…` | Delete a day-plan item. |
 | GET | `/api/day-plans/:date/judge-input` | Input and fingerprint for the collector's plan judge (`wl plan judge`). |
 | POST | `/api/day-plans/:date/judgement` | Store the model's verdicts. Rejected when the fingerprint no longer matches the current input. |
+
+**Week keys.** Since 2026-10-27 a week key (`2026-W44`) names a Sunday-to-Saturday week: the Sunday before that ISO week's Monday through the Saturday after. This holds for `/api/weeks/:week/timeline`, `weekly_reviews.week` and `plan_items.week`. Review and plan rows written before then keep their Monday-to-Sunday meaning.
 
 ## Statistics and weekly review
 
@@ -121,3 +123,17 @@ clients; there is no stability promise beyond what those two need.
 | PATCH | `/api/reports/:week/digests/:day` | Hand-edit a digest (`:day` is a date or `week`; `week` also takes `oneliner`), or `{"regenerate":true}` to hand it back. The response's `auto: false` means it was only marked for regeneration. |
 | GET | `/api/reports/:week/digest-inputs` | For `scripts/digests-local.mjs`: each workday's and the week's input, fingerprint and state, plus prompts, JSON schema, length caps and task names in three languages. |
 | PUT | `/api/reports/:week/digests/:day/generated` | Write back a locally generated digest and its translations (optionally `oneliner`, or `oneliner_only`). `409 stale` if the input changed, `409 edited` if hand-edited meanwhile, `404 no_input` if there is nothing to digest. |
+
+## Diagnostics
+
+Events are written by the Worker (every 5xx, slow requests, wrapped operations such as `pdf.render`), by the web UI and by the collector. They are kept for 30 days. A 5xx answer from any `/api/*` route (except `/api/diag/*`) carries `diag_id` in its JSON body and an `X-Diag-Id` header; the existing fields are unchanged.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/diag/events` | Events, newest first. Query: `id` (case-insensitive; looked up over the whole retention), `since` (default 24 h; `30m`, `2h`, `7d` or a date), `until`, `kind` (`request`, `op`, `client`, `collector`), `name`, `outcome` (`started`, `ok`, `slow`, `fail`), `limit` (default 50, max 200). `400` for an unreadable time. Each event is `{id, at, kind, name, outcome, status, ms, steps, error, stack, context, version}`; `steps` and `context` are objects or `null`. |
+| GET | `/api/diag/summary?since=` | `{since, current_version, groups}`; each group is `{name, kind, version, count, fails, p50_ms, p50_ok, max_ms}`. `started` rows are not counted. `p50_ok` is the median over `ok` rows only, `null` if there are none. `current_version` is the running Worker's deployment version; version labels of different kinds (Worker, page build, `wl`) are not comparable. |
+| POST | `/api/diag/client` | Error report from the web UI: `{message, stack?, route?, build?}`. `204`; `413` over 64 KB. |
+| POST | `/api/diag/collector` | Failure report from the collector: `{machine, job, phase?, error?, ms?, counts?, version?}`; `job` is one of `harvest`, `review`, `plan-judge`, `deliverables`, anything else is `400`. Answers `{id}`. |
+
+`wl diag` is the command-line reader of these routes.
+

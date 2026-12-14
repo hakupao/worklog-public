@@ -53,12 +53,31 @@ export function isoWeekOf(date: string): string {
   return `${year}-W${String(week).padStart(2, "0")}`;
 }
 
+/**
+ * Sunday-first week of a calendar date, keyed by the ISO week of the Monday inside it: weekOf(d) = isoWeek(d + 1).
+ * Sunday belongs to the week that starts on it (Sun 2026-10-25 is 2026-W44, same as the Mon..Sat after it).
+ */
+export function weekOf(date: string): string {
+  return isoWeekOf(addDays(date, 1));
+}
+
+/** The Sunday-first week of key K: Sunday = ISO Monday of K minus 1 day .. Saturday. Null exactly when weekRange is. */
+export function weekDays(week: string): { days: string[]; startUnix: number; endUnix: number } | null {
+  const r = weekRange(week);
+  if (!r) return null;
+  return {
+    days: r.days.map((d) => addDays(d, -1)),
+    startUnix: r.startUnix - 86400,
+    endUnix: r.endUnix - 86400,
+  };
+}
+
 /** Tokyo calendar date, weekday (Mon=0..Sun=6) and minute of day of an ISO-8601 instant. */
 export function jstClock(iso: string): { date: string; weekday: number; minuteOfDay: number } {
   const d = new Date(new Date(iso).getTime() + JST_OFFSET);
   return {
     date: isoDay(d.getTime()),
-    weekday: (d.getUTCDay() + 6) % 7,
+    weekday: (d.getUTCDay() + 6) % 7, // heatmap row index (API row 0 = Monday), not a week start
     minuteOfDay: d.getUTCHours() * 60 + d.getUTCMinutes(),
   };
 }

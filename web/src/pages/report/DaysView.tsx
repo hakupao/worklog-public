@@ -11,6 +11,7 @@ import { DayBar } from "./DayBar";
 import { type Matrix, type MxCell, type MxColumn, type MxRow } from "./matrix";
 import { cellParam, type RpCell } from "./state";
 import type { ReportData } from "./useReportData";
+import { diagIdOf, withDiag } from "../../diag/report";
 
 const UN_INK = "#a89f8e", EMPTY = "#4a3a22";
 /** Minutes as the xlsx's hours, one decimal: 90 → "1.5". */
@@ -36,7 +37,7 @@ export function DaysView({ m, data, setCell, sums }: {
   if (m.pending) {
     return data.timelineError
       ? <div className="rp-wait" role="alert">
-          <Led ui tier={2} fit text={t(lang, "rp.d.tlFailed")} />
+          <Led ui tier={2} fit text={withDiag(t(lang, "rp.d.tlFailed"), diagIdOf(data.timelineError))} />
           <button type="button" className="key dim" onClick={data.refetchTimeline}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>
         </div>
       : <div className="rp-wait" role="status"><Led ui tier={2} fit text={t(lang, "now.loading")} /></div>;

@@ -28,6 +28,18 @@ describe("defaults", () => {
 });
 
 describe("normalizePrefs", () => {
+  it("worldFx: stored flip / print read as scan (motion §7); ink stays; anything else is the default", () => {
+    expect(normalizePrefs({ worldFx: "flip" }).worldFx).toBe("scan");
+    expect(normalizePrefs({ worldFx: "print" }).worldFx).toBe("scan");
+    expect(normalizePrefs({ worldFx: "ink" }).worldFx).toBe("ink");
+    expect(normalizePrefs({ worldFx: "scan" }).worldFx).toBe("scan");
+    expect(normalizePrefs({ worldFx: "bad" }).worldFx).toBe(DEFAULT_PREFS.worldFx);
+  });
+  it("anim: on by default and for anything but on / off", () => {
+    expect(normalizePrefs({}).anim).toBe("on");
+    expect(normalizePrefs({ anim: "bad" }).anim).toBe("on");
+    expect(normalizePrefs({ anim: "off" }).anim).toBe("off");
+  });
   it("predict: keeps valid fields, replaces invalid ones field by field, drops unknown rules and params", () => {
     const D = DEFAULT_PREFS.predict;
     const p = normalizePrefs({ predict: {
@@ -125,6 +137,25 @@ describe("usePrefs", () => {
     act(() => release());
     await waitFor(() => expect(result.current.prefs.lang).toBe("ja"));
     expect(readCachedPrefs()?.lang).toBe("ja");
+  });
+
+  it("a server copy with worldFx flip / print (an older bundle saved it) reads as scan, and the next write sends scan", async () => {
+    for (const old of ["flip", "print"]) {
+      localStorage.clear();
+      const bodies: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+        if (init?.method === "PUT") { bodies.push(String(init.body)); return json(JSON.parse(String(init.body))); }
+        return json({ ...DEFAULT_PREFS, worldFx: old });
+      }));
+      const { result, unmount } = renderHook(() => usePrefs(), { wrapper: wrap() });
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.prefs.worldFx).toBe("scan"));
+      expect(readCachedPrefs()?.worldFx).toBe("scan");
+      act(() => result.current.setPrefs((p) => ({ ...p, speed: 0.5 })));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(JSON.parse(bodies[0]).worldFx).toBe("scan");
+      unmount();
+    }
   });
 
   it("first paint works when storage throws", async () => {

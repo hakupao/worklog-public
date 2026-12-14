@@ -15,11 +15,12 @@ import { useFade } from "../useReveal";
 import { useViz } from "../useViz";
 import { Thin, ViewFrame } from "../ViewFrame";
 import type { ViewProps } from "../Views";
-import { day5, weekdayOf } from "../viz/day";
+import { day5, dowSun } from "../viz/day";
 import { clock5, hm } from "../viz/fmt";
 import { tv } from "../viz/strings";
 import { drawTerrainOmote, drawTerrainUra, terrainAt, terrainOf, TERRAIN_HEIGHT, turn, VIEW0, zAt, type Peak, type Terrain as Tr, type TerrGeom, type View } from "../viz/terrain";
 import { peak, type DayAgg } from "../viz/wall";
+import { TipK } from "../../../ui/Tip";
 
 /** What both 地形 views say (shared with Contour): the grid, the true peak, and the line stating the heights are
  *  smoothed — the land's top beside the true ×N from the sweep. Null when the range is too thin to draw (one day,
@@ -47,8 +48,8 @@ export function LandNote({ text }: { text: string }) {
 export function LandTip({ lang, land, day, d, h, bf }: { lang: Lang; land: Tr; day: DayAgg; d: number; h: number; bf: number }) {
   return (
     <>
-      <div className="h">{tr(lang, "tl.d.title", { d: day.date, w: tr(lang, `tl.dow.${weekdayOf(day.date) + 1}` as StrKey) })}</div>
-      <div className="m">{tv(lang, "terr.tip", { t: clock5(h), z: zAt(land, d, bf).toFixed(1) })}</div>
+      <div className="h">{tr(lang, "tl.d.title", { d: day.date, w: tr(lang, `tl.dow.${dowSun(day.date) || 7}` as StrKey) })}</div>
+      <TipK>{tv(lang, "terr.tip", { t: clock5(h), z: zAt(land, d, bf).toFixed(1) })}</TipK>
       <div className="s">{tv(lang, "tip.wall", { u: hours(day.union), s: hours(day.sum), c: day.peak })}</div>
     </>
   );
@@ -81,7 +82,7 @@ function Relief({ land }: { land: Tr }) {
   useEffect(() => () => { if (frame.current) cancelAnimationFrame(frame.current.id); }, []);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawTerrainOmote(x, land, view, { w, h }, bodyFont) : drawTerrainUra(x, land, view, { w, h, offX, offY }, glyphOf(lang), undefined, lo);
-  }, [land, view, lo, world, lang, tick]);
+  }, [land, view, lo, world, lang, tick], undefined, { dataDeps: [land] });
   useEffect(() => { setTip(null); }, [land, setTip]);
   const down = (e: PointerEvent<HTMLCanvasElement>) => {
     drag.current = { x: e.clientX, y: e.clientY, v: view };

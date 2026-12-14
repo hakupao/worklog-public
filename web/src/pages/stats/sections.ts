@@ -51,7 +51,7 @@ export function unlinkedOf(d: Dashboard): { total: number; sessions: number; not
 }
 
 export interface WeekRow { week: string; from: string; to: string; partial: boolean; minutes: number; projects: KeyMinutes[] }
-/** 每周: one row per ISO week with its total, its days cut to the range the figures are for (W37 when the range
+/** 每周: one row per week (Sun–Sat) with its total, its days cut to the range the figures are for (W37 when the range
  *  starts on a Wednesday), and its projects for the hover tip (U7). */
 export function weekRows(d: Dashboard): WeekRow[] | null {
   const time: unknown = d.time, range: unknown = d.range;
@@ -98,18 +98,22 @@ export function outputOf(d: Dashboard): OutputView | null {
 
 export interface RhythmView {
   daily: { date: string; minutes: number }[];
-  /** 7 weekdays (Monday first) × 24 hours of minutes; null when the server's matrix isn't that shape. */
+  /** 7 weekdays (Sunday first; the API's rows are Monday first, reordered here) × 24 hours of minutes; null when the
+   *  server's matrix isn't that shape. */
   heat: number[][] | null;
   focus: { bucket: string; count: number }[];
   start: string | null; end: string | null; late: number | null; weekend: number | null;
 }
+/** API heatmap row (0 = Monday … 6 = Sunday) for each drawn row, Sunday first. */
+const SUN_FIRST = [6, 0, 1, 2, 3, 4, 5];
+
 /** 工作节奏: the four figures, the days, the weekday × hour matrix and the session-length buckets. */
 export function rhythmOf(d: Dashboard): RhythmView | null {
   const r: unknown = d.rhythm;
   if (!obj(r) || !Array.isArray(r.daily)) return null;
   const hm = r.heatmap;
   const heat = Array.isArray(hm) && hm.length === 7 && hm.every((row) => Array.isArray(row) && row.length === 24 && row.every(num))
-    ? (hm as number[][]).map((row) => row.map((v) => Math.max(0, v))) : null;
+    ? SUN_FIRST.map((i) => (hm as number[][])[i].map((v) => Math.max(0, v))) : null;
   const share = (v: unknown) => (num(v) ? v : null);
   return {
     daily: rowsOf(r.daily).filter((x) => str(x.date) && DATE.test(x.date) && num(x.minutes)).map((x) => ({ date: x.date as string, minutes: Math.max(0, x.minutes as number) })),
@@ -125,8 +129,11 @@ export interface AiView {
   models: { model: string; input: number; output: number; cacheRead: number; cacheWrite: number; total: number }[];
   agents: { agent: string; sessions: number; minutes: number; cost: number | null; partial: boolean }[];
   top: { id: string; summary: string; cost: number; tokens: number; startedAt: string }[];
+  /** 每日费用: one row per day of the range; empty from a server (or a cached answer) without `ai.daily`. */
+  daily: { date: string; tokens: number; cost: number; partial: boolean }[];
 }
-/** AI 使用效率: the three ratios, tokens by model, the two agents, the costliest sessions (the server's first 5). */
+/** AI 使用效率: the three ratios, tokens by model, each agent, the costliest sessions (the server's first 5), the
+ *  days' cost. */
 export function aiOf(d: Dashboard): AiView | null {
   const a: unknown = d.ai;
   if (!obj(a) || !Array.isArray(a.by_model) || !Array.isArray(a.by_agent) || !Array.isArray(a.top_sessions)) return null;
@@ -142,6 +149,9 @@ export function aiOf(d: Dashboard): AiView | null {
     })),
     top: rowsOf(a.top_sessions).filter((s) => str(s.id) && num(s.cost_usd) && str(s.started_at) && !Number.isNaN(Date.parse(s.started_at))).map((s) => ({
       id: s.id as string, summary: str(s.summary) ? s.summary : "", cost: s.cost_usd as number, tokens: n0(s.tokens), startedAt: s.started_at as string,
+    })),
+    daily: rowsOf(a.daily).filter((x) => str(x.date) && DATE.test(x.date) && num(x.cost_usd)).map((x) => ({
+      date: x.date as string, tokens: Math.max(0, n0(x.tokens)), cost: Math.max(0, x.cost_usd as number), partial: x.cost_partial === true,
     })),
   };
 }

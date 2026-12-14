@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { langFadeBegin } from "../src/motion/langFade";
 import { EChart } from "../src/pages/stats/EChart";
 import type { World } from "../src/prefs/types";
 import { __resetHoverForTests, getHoverTask, setHoverTask } from "../src/ui/hover";
@@ -28,6 +29,16 @@ const ec = vi.hoisted(() => {
   return { made, init };
 });
 vi.mock("../src/pages/stats/viz/echarts", () => ({ init: ec.init }));
+// DL2 (motion r2a 设计 §7.2): the 12px pixel cut stood in — off by default (as jsdom: nothing loading, loads at once)
+const pf = vi.hoisted(() => ({ loading: false, open: () => {} }));
+vi.mock("../src/led/fonts", async (orig) => {
+  const m = await orig<typeof import("../src/led/fonts")>();
+  return {
+    ...m,
+    pixelFontLoading: () => pf.loading,
+    loadPixelFont: (...a: Parameters<typeof m.loadPixelFont>) => (pf.loading ? new Promise<void>((r) => { pf.open = () => { pf.loading = false; r(); }; }) : m.loadPixelFont(...a)),
+  };
+});
 const enter = vi.hoisted(() => vi.fn());
 vi.mock("../src/ink/fx", async (orig) => ({ ...(await orig<typeof import("../src/ink/fx")>()), enter }));
 
@@ -39,7 +50,7 @@ const mount = (o: { hover?: boolean; option?: typeof opt; prefs?: Parameters<typ
   render(<V2TestProvider prefs={o.prefs}><EChart option={o.option ?? opt} height={220} label="24 小时分布" onHoverTask={o.hover} /></V2TestProvider>);
 const last = () => ec.made[ec.made.length - 1];
 
-beforeEach(() => { ec.made.length = 0; ec.init.mockClear(); enter.mockClear(); __resetHoverForTests(); });
+beforeEach(() => { ec.made.length = 0; ec.init.mockClear(); enter.mockClear(); __resetHoverForTests(); pf.loading = false; pf.open = () => {}; });
 afterEach(() => { vi.unstubAllGlobals(); applyWorld("ura"); });
 
 describe("EChart", () => {
@@ -124,7 +135,8 @@ describe("EChart", () => {
     const n = last().setOption.mock.calls.length;
     rerender(<V2TestProvider><EChart option={() => ({ series: [], title: { text: "two" } })} height={220} label="x" /></V2TestProvider>);
     await waitFor(() => expect(last().setOption.mock.calls.length).toBeGreaterThan(n));
-    expect(last().setOption.mock.calls.at(-1)![0]).toMatchObject({ title: { text: "two" }, animation: false });
+    // a later option tweens into the chart (§8, EChartTween.test): ECharts' update animation on, its entrance still off
+    expect(last().setOption.mock.calls.at(-1)![0]).toMatchObject({ title: { text: "two" }, animation: true, animationDuration: 0 });
     expect(ec.init).toHaveBeenCalledTimes(1);
   });
 
@@ -207,5 +219,52 @@ describe("EChart", () => {
     expect(last().on).not.toHaveBeenCalled();
     act(() => setHoverTask("T1"));
     expect(last().dispatchAction).not.toHaveBeenCalled();
+  });
+
+  describe("DL2: 里 waits for the 12px pixel cut (设计 §7.2)", () => {
+    it("里, the cut loading: no setOption; its arrival (the font count) sets the option once", async () => {
+      pf.loading = true;
+      mount();
+      await waitFor(() => expect(ec.init).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(last().setOption).not.toHaveBeenCalled();
+      await act(async () => { pf.open(); await Promise.resolve(); });
+      await waitFor(() => expect(last().setOption).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(last().setOption).toHaveBeenCalledTimes(1);
+    });
+
+    it("reduced(): the option is set while the cut is still loading", async () => {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
+      pf.loading = true;
+      mount();
+      await waitFor(() => expect(last()?.setOption).toHaveBeenCalledTimes(1));
+    });
+
+    it("表: never waits for the cut", async () => {
+      applyWorld("omote");
+      pf.loading = true;
+      mount();
+      await waitFor(() => expect(last()?.setOption).toHaveBeenCalledTimes(1));
+    });
+
+    it("a new option inside a language round: the old chart box is ghosted (DL, §7.1), the fade let go once the option is set", async () => {
+      const proto = Element.prototype as unknown as { animate?: unknown };
+      const anims: { el: Element; kf: Keyframe[] }[] = [];
+      proto.animate = function (this: Element, kf: Keyframe[]) { anims.push({ el: this, kf }); return { finished: new Promise<void>(() => {}), cancel() {} }; };
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 300, height: 220, left: 10, top: 10, right: 310, bottom: 230, x: 10, y: 10, toJSON() {} } as DOMRect);
+      try {
+        const { rerender } = mount();
+        await waitFor(() => expect(last()?.setOption).toHaveBeenCalledTimes(1));
+        langFadeBegin();
+        const box = screen.getByRole("img", { name: "24 小时分布" });
+        rerender(<V2TestProvider><EChart option={() => ({ series: [], title: { text: "ja" } })} height={220} label="24 小时分布" /></V2TestProvider>);
+        await waitFor(() => expect(last().setOption).toHaveBeenCalledTimes(2));
+        expect(document.querySelectorAll("[data-ghost]")).toHaveLength(1);
+        expect(anims.some((a) => a.el === box && a.kf.every((k) => k.opacity === 0))).toBe(true);   // held under the ghost
+        // the drawn callback arms the reveal at the ripple time (≤ 600ms), long before the fade's 6s cap
+        await waitFor(() => expect(anims.some((a) => a.el.hasAttribute("data-ghost") && a.kf[0].opacity === 1)).toBe(true), { timeout: 1500 });
+      } finally { delete proto.animate; }
+    });
   });
 });

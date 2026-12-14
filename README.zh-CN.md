@@ -5,7 +5,7 @@
 # worklog
 
 **自己会写的工作记录。**<br>
-后台收集 Claude Code 和 Codex 的会话，自动挂到你正在做的案件上，
+后台收集 Claude Code、Codex 和 Antigravity 的会话，自动挂到你正在做的案件上，
 再整理成日文、中文、英文三种语言的週報。
 
 <a href="https://hakupao.github.io/worklog-public/?lang=zh"><img src="https://img.shields.io/badge/%E2%96%B6%20%E5%9C%A8%E7%BA%BF%E6%BC%94%E7%A4%BA-%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E6%89%93%E5%BC%80-E8A33D?style=for-the-badge" alt="在线演示"></a>
@@ -90,7 +90,8 @@
 
 ## 能做什么
 
-- **收集会话。** `wl harvest` 读取 Claude Code（`~/.claude/projects`）和 Codex（`~/.codex/sessions`）的日志，
+- **收集会话。** `wl harvest` 读取 Claude Code（`~/.claude/projects`）、Codex（`~/.codex/sessions`）和 Antigravity CLI
+  （`~/.gemini/antigravity-cli/conversations`）的日志，
   每个会话发一条记录：活跃时长、写过的文件、token 用量、按 API 价格折算的等价费用（价格表在 `config.toml` 里），
   以及用 `claude -p` 写的简短摘要。
 - **把会话挂到案件。** 按会话的工作目录（`config.toml` 的 `[projects]`）和日期匹配案件。匹配不上的留作「未关联」，
@@ -109,7 +110,7 @@
 ```mermaid
 flowchart LR
   subgraph M["每台机器"]
-    S["launchd / 任务计划程序"] --> H["wl harvest<br/>读 ~/.claude、~/.codex 的日志<br/>用 claude -p 写摘要"]
+    S["launchd / 任务计划程序"] --> H["wl harvest<br/>读 ~/.claude、~/.codex、~/.gemini 的日志<br/>用 claude -p 写摘要"]
     C["wl new · note · done · hold · ls<br/>（终端或 /wl 技能）"]
   end
   subgraph CF["Cloudflare"]
@@ -267,7 +268,7 @@ bin/wl harvest
 | `wl done TASK_ID [--deliverable PATH]... [--hours H]` | 标记完了。 |
 | `wl hold TASK_ID` | 转为保留。 |
 | `wl ls [--all]` | 列出対応中和保留的案件（`--all` 含完了）。 |
-| `wl harvest [--tiered] [--since 天数] [--claude-root PATH] [--codex-root PATH]` | 收集会话日志并上报。`--since` 默认 14 天。 |
+| `wl harvest [--tiered] [--since 天数] [--claude-root PATH] [--codex-root PATH] [--antigravity-root PATH]` | 收集会话日志并上报。`--since` 默认 14 天。 |
 | `wl harvest --refresh-meta [--since 天数]` | 只更新已上报会话的写过的文件、token 用量和费用。 |
 | `wl review [--week YYYY-Www] [--force]` | 写每周 AI 复盘（默认上一周）。 |
 | `wl plan judge [--date YYYY-MM-DD]` | 立即对照当天的会话判定今日安排（默认今天）。 |

@@ -10,7 +10,7 @@ import { mdOf } from "../../../predict/time";
 import { bits } from "../../../led/bits";
 import { OMOTE_UNIT, PITCH } from "../../../led/lattice";
 import { C } from "../../../ui/palette";
-import { weekdayOf } from "./day";
+import { dowSun } from "./day";
 import { lattice } from "./dayview";
 import { clock5 } from "./fmt";
 import { binRow, deriveWaterfall } from "./waterfall";
@@ -155,7 +155,7 @@ export function drawTerrainUra(x: CanvasRenderingContext2D, t: Terrain, v: View,
       if (!coarse) for (let j = jy + 1; j < Math.min(hor[i], Math.round(yb) + 1); j++) L.dot(i, j, col, 0.05 + 0.22 * zn, 0);
       hor[i] = jy;
     }
-    if (weekdayOf(t.dates[d]) === 0 && d < nd - 3) L.text(mdOf(t.dates[d]), Math.floor(x0) - 2, Math.round(yb) - 4, "right", 0.35, C.AMBER);
+    if (dowSun(t.dates[d]) === 0 && d < nd - 3) L.text(mdOf(t.dates[d]), Math.floor(x0) - 2, Math.round(yb) - 4, "right", 0.35, C.AMBER);
   }
   const last = nd - 1;
   for (const h of TICKS) L.text(clock5(h).slice(0, 2), Math.round(g.x0[last] + (h / 24) * g.w[last]), Math.round(g.base[last]) + 3, "center", 0.4, C.AMBER);
@@ -177,8 +177,9 @@ export function drawTerrainOmote(x: CanvasRenderingContext2D, t: Terrain, v: Vie
     for (let q = 0; q <= 160; q++) x.lineTo((x0 + (q / 160) * w) * u, (yb - zAt(t, d, (q / 160) * (NB - 1)) * g.hS * sc) * u);
     x.lineTo((x0 + w) * u, (yb + 2) * u); x.lineTo(x0 * u, (yb + 2) * u); x.closePath();
     x.fillStyle = "#f4f5f7"; x.fill();
-    x.strokeStyle = d % 7 === 0 ? INK.t1 : "rgba(15,28,46,.55)"; x.lineWidth = d % 7 === 0 ? 0.9 : 0.6; x.stroke();
-    if (weekdayOf(t.dates[d]) === 0 && d < nd - 3) { x.fillStyle = INK.t2; x.textAlign = "right"; x.fillText(mdOf(t.dates[d]), x0 * u - 6, yb * u + 3); }
+    const wk = dowSun(t.dates[d]) === 0;   // a week line on each Sunday, like the labels
+    x.strokeStyle = wk ? INK.t1 : "rgba(15,28,46,.55)"; x.lineWidth = wk ? 0.9 : 0.6; x.stroke();
+    if (dowSun(t.dates[d]) === 0 && d < nd - 3) { x.fillStyle = INK.t2; x.textAlign = "right"; x.fillText(mdOf(t.dates[d]), x0 * u - 6, yb * u + 3); }
   }
   const last = nd - 1;
   x.fillStyle = INK.t2; x.textAlign = "center";
@@ -260,7 +261,7 @@ export function drawContourUra(x: CanvasRenderingContext2D, t: Terrain, g0: { w:
     } else if (l0) L.dot(i, jj, C.AMBER, 0.025 + 0.03 * l0, 0);
     else L.off(i, jj, 0.035);
   }
-  t.dates.forEach((date, d) => { if (weekdayOf(date) === 0 && d < nd - 3) L.text(mdOf(date), GL - 3, GT + d * RD - 3, "right", 0.4, C.AMBER); });
+  t.dates.forEach((date, d) => { if (dowSun(date) === 0 && d < nd - 3) L.text(mdOf(date), GL - 3, GT + d * RD - 3, "right", 0.4, C.AMBER); });
   // the summits, then their labels on a cleared plate (a dot round the text), placed so none overlaps another
   const at = t.peaks.map((pk) => [GL + Math.round((pk.b / (NB - 1)) * cols), GT + pk.d * RD] as const);
   at.forEach(([i, j]) => L.dot(i, j, "#ffffff", 1, 1));
@@ -297,7 +298,7 @@ export function drawContourOmote(x: CanvasRenderingContext2D, t: Terrain, g0: { 
     ticks.push({ x: cx - w / 2, y: Y0 - 19, w, h: 13 });
   }
   x.textAlign = "right";
-  t.dates.forEach((date, d) => { if (weekdayOf(date) === 0 && d < nd - 3) x.fillText(mdOf(date), X0 - 6, Y0 + d * RD * U + 4); });
+  t.dates.forEach((date, d) => { if (dowSun(date) === 0 && d < nd - 3) x.fillText(mdOf(date), X0 - 6, Y0 + d * RD * U + 4); });
   x.font = font(600); x.textAlign = "left"; x.fillStyle = INK.t0;
   const at = t.peaks.map((pk) => [X0 + (pk.b / (NB - 1)) * cols * U, Y0 + pk.d * RD * U] as const), labs = t.peaks.map((pk) => peakLabel(t, pk));
   for (const [px, py] of at) { x.beginPath(); x.moveTo(px, py - 3); x.lineTo(px + 3, py + 2); x.lineTo(px - 3, py + 2); x.fill(); }

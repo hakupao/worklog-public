@@ -4,6 +4,7 @@ import type { TaskStatus } from "../../api/types";
 import type { StrKey } from "../../i18n/strings";
 import { t } from "../../i18n/t";
 import { mdOf } from "../../predict/time";
+import { useLayoutFlip } from "../../motion/flip";
 import { replaceHash } from "../../route";
 import { useV2 } from "../../ui/context";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
@@ -33,13 +34,16 @@ export function Tasks({ route }: { route: MRoute }) {
       .sort((a, b) => (tot.get(b.id)?.last_date ?? "").localeCompare(tot.get(a.id)?.last_date ?? "") || a.title.localeCompare(b.title));
   }, [list.data, q, st, tot]);
   const max = Math.max(1, ...rows.map((x) => tot.get(x.id)?.total_minutes ?? 0));
+  // MP2 (设计 §6.6): a search / filter change moves the rows that stay and fades the ones that leave
+  const grp = useRef<HTMLElement>(null);
+  useLayoutFlip(grp, [rows.map((x) => x.id).join()]);
 
   let body;
-  if (list.error && !list.data) body = <ErrorState onRetry={() => void list.refetch()} />;
+  if (list.error && !list.data) body = <ErrorState error={list.error} onRetry={() => void list.refetch()} />;
   else if (!list.data) body = <Loading rows={6} />;
   else if (rows.length === 0) body = <section className="m-grp"><Empty>{t(lang, "m.tasks.empty")}</Empty></section>;
   else body = (
-    <section className="m-grp">
+    <section ref={grp} className="m-grp">
       {rows.map((x) => {
         const total = tot.get(x.id)?.total_minutes ?? 0, last = tot.get(x.id)?.last_date;
         return (

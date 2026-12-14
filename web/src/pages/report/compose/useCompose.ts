@@ -4,6 +4,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, ConflictError, api } from "../../../api/client";
+import { ownRefetch } from "../../../api/dataChange";
+import { diagIdOf } from "../../../diag/report";
 import type { ComposeLangText, ComposeOut, ComposeRowOut } from "../../../api/types";
 import type { Lang } from "../../../prefs/types";
 import { toItems } from "./list";
@@ -16,12 +18,14 @@ export const GENERATING_RETRY_MS = 20_000;
  *  needs no polling: its PUT answers once the retranslation is done (textSaving meanwhile). */
 export const TRANSLATING_POLL_MS = 3000;
 
-export type GenerateResult = { ok: true } | { ok: false; reason: string; status: number | null };
+export type GenerateResult = { ok: true } | { ok: false; reason: string; status: number | null; diagId?: string };
 
 export function useCompose(week: string, lang: Lang) {
   const qc = useQueryClient(), key = ["compose", week, lang] as const;
   const q = useQuery({
     queryKey: key, queryFn: () => api.compose(week, lang),
+    // its answers move only with the user's own translate / generate jobs: never new data (motion r2b 设计 §4.2)
+    meta: { ownEcho: true },
     refetchInterval: (query) => (query.state.data?.translating ? TRANSLATING_POLL_MS : query.state.data?.generating ? GENERATING_RETRY_MS : false),
   });
   const [rows, setRows] = useState<ComposeRowOut[]>([]);
@@ -32,32 +36,33 @@ export function useCompose(week: string, lang: Lang) {
   const seq = useRef(0), pending = useRef(0);
   const [conflict, setConflict] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [saveDiagId, setSaveDiagId] = useState<string | undefined>();
   useEffect(() => {
     if (q.data && pending.current === 0) { setRows(q.data.items); token.current = q.data.updated_at; }
   }, [q.data]);
 
   const change = useCallback((next: ComposeRowOut[]) => {
     if (next === rows) return;
-    setRows(next); setConflict(false); setSaveFailed(false);
+    setRows(next); setConflict(false); setSaveFailed(false); setSaveDiagId(undefined);
     const items = toItems(next), mine = ++seq.current;
     pending.current++;
     chain.current = chain.current.then(async () => {
-      let view: ComposeOut | null = null, clash = false, failed = false;
+      let view: ComposeOut | null = null, clash = false, failed = false, diagId: string | undefined;
       try {
         view = await api.putCompose(week, lang, { items, updated_at: token.current });
       } catch (e) {
         if (e instanceof ConflictError && e.current) { view = e.current as ComposeOut; clash = true; }
-        else failed = true;
+        else { failed = true; diagId = diagIdOf(e); }
       }
       pending.current--;
       if (view) {
         token.current = view.updated_at;           // the next save carries it, whichever change it answers
         // the other export languages show the same selection: a language switched to mid-save reads it again
-        void qc.invalidateQueries({ queryKey: ["compose", week], predicate: (x) => x.queryKey[2] !== lang });
+        void ownRefetch(() => qc.invalidateQueries({ queryKey: ["compose", week], predicate: (x) => x.queryKey[2] !== lang }));
       }
       if (mine !== seq.current) return;
       if (clash) setConflict(true);
-      if (failed) setSaveFailed(true);
+      if (failed) { setSaveFailed(true); setSaveDiagId(diagId); }
       if (view) qc.setQueryData(key, view);
     });
   }, [week, lang, rows]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -80,16 +85,16 @@ export function useCompose(week: string, lang: Lang) {
     try {
       await chain.current;                              // the selection being generated for is saved first
       await api.generateCompose(week);
-      await qc.invalidateQueries({ queryKey: ["compose", week] });
+      await ownRefetch(() => qc.invalidateQueries({ queryKey: ["compose", week] }));
       return { ok: true };
     } catch (e) {
       const body = e instanceof ApiError && typeof e.body === "object" && e.body ? (e.body as { reason?: string; error?: string }) : null;
-      return { ok: false, reason: body?.reason ?? body?.error ?? String(e), status: e instanceof ApiError ? e.status : null };
+      return { ok: false, reason: body?.reason ?? body?.error ?? String(e), status: e instanceof ApiError ? e.status : null, diagId: diagIdOf(e) };
     } finally { setGenerating(false); }
   }, [week]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Re-read every language's view of the week (after a 409 `generating`). */
-  const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["compose", week] }), [qc, week]);
+  const reload = useCallback(() => ownRefetch(() => qc.invalidateQueries({ queryKey: ["compose", week] })), [qc, week]);
 
   const [textSaving, setTextSaving] = useState(false);
   const saveText = useCallback(async (t: ComposeLangText) => {
@@ -100,5 +105,5 @@ export function useCompose(week: string, lang: Lang) {
     } finally { setTextSaving(false); }
   }, [week, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { view: q.data, rows, error: q.error, conflict, saveFailed, change, preview, generate, generating, reload, saveText, textSaving };
+  return { view: q.data, rows, error: q.error, conflict, saveFailed, saveDiagId, change, preview, generate, generating, reload, saveText, textSaving };
 }

@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { t } from "../../i18n/t";
 import { useV2 } from "../../ui/context";
+import { exitMs } from "../../ui/ov/presence";
 import { reducedMotion } from "../motion";
+import { isMDark, subscribeMTheme } from "../theme";
 
-/** A bottom sheet: mounted = open. Closes on [×], the scrim, Esc (not while an IME composes) and a downward drag past
+/** A bottom sheet in the B grammar (D4/D6): 表 on the light theme, 里 on the dark one — colours, 2px rules, dot texture and
+ *  CSS glow, never LED. It follows a theme change while open (data-m-theme). Mounted = open. Closes on [×], the scrim, Esc (not while an IME composes) and a downward drag past
  *  90px; locks the page scroll while open and gives focus back to whatever opened it. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const { lang } = useV2();
   const id = useId();
+  const ura = useSyncExternalStore(subscribeMTheme, isMDark, isMDark);
   const [leaving, setLeaving] = useState(false);
   const [dy, setDy] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -23,8 +27,8 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     const finish = () => { if (!closed.current) { closed.current = true; onCloseRef.current(); } };
     if (reducedMotion()) { finish(); return; }
     setLeaving(true);
-    window.setTimeout(finish, 220);
-  }, []);
+    window.setTimeout(finish, exitMs(ura ? "ura" : "omote"));   // 里 holds for its power-off, 表 slides out — both exitMs
+  }, [ura]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -69,13 +73,13 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   return (
     <>
       <div className={`m-scrim${leaving ? " out" : ""}`} onClick={close} />
-      <div ref={box} className={`m-sheet${leaving ? " out" : ""}${dragging ? " drag" : ""}`} role="dialog" aria-modal="true" aria-labelledby={id}
+      <div ref={box} className={`m-sheet ov-sheet ${ura ? "ura" : "omote"}${leaving ? " out" : ""}${dragging ? " drag" : ""}`} role="dialog" aria-modal="true" aria-labelledby={id}
         style={dy ? { transform: `translateY(${dy}px)` } : undefined}>
         <div className="m-grabzone" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <div className="m-grab" />
-          <header>
-            <h3 id={id}>{title}</h3>
-            <button ref={closeBtn} type="button" className="m-close" aria-label={t(lang, "common.close")} onClick={close}>[×]</button>
+          <header className="ov-hd">
+            <div className="ov-hd-l"><h3 id={id} className="ttl">{title}</h3></div>
+            <button ref={closeBtn} type="button" className="m-close ov-esc" aria-label={t(lang, "common.close")} onClick={close}>[×]</button>
           </header>
         </div>
         <div className="m-sheet-body">{children}</div>

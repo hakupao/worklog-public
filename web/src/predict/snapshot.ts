@@ -18,7 +18,7 @@ export interface SnapSession {
 export interface MachineState { name: string; lastSeen: number | null; fresh: boolean }
 export interface Running { session: SnapSession; since: number; until: number }
 export interface Snapshot {
-  /** `week`: the ISO week (未关联, 下周计划); `reportWeek`: the 週報's Sat→Fri week (report.undownloaded). */
+  /** `week`: the Sun→Sat week (未关联, 下周计划); `reportWeek`: the 週報's Sat→Fri week (report.undownloaded). */
   now: number; date: string; week: string; reportWeek: string; prevWorkday: string;
   machines: MachineState[]; sessions: SnapSession[];
   tasks: Record<string, { title: string; status: TaskStatus }>;

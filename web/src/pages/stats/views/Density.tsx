@@ -18,6 +18,7 @@ import type { ViewProps } from "../Views";
 import { densityAt, densityHeight, deriveDensity, drawDensityOmote, drawDensityUra, type DensityGeom, type DensityRow } from "../viz/density";
 import { tv } from "../viz/strings";
 import { TipBadge, useViewHover } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 const one = (v: number) => String(Math.round(v * 10) / 10);
 
@@ -43,7 +44,7 @@ function DensityChart({ rows }: { rows: DensityRow[] }) {
   const geom = useRef<DensityGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawDensityOmote(x, rows, hover, { w, h }, bodyFont, sil) : drawDensityUra(x, rows, hover, { w, h, offX, offY }, glyphOf(lang), undefined, sil);
-  }, [rows, hover, world, lang, tick, sil], cv);
+  }, [rows, hover, world, lang, tick, sil], cv, { dataDeps: [rows] });
   useEffect(() => { setTip(null); }, [rows, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, i = g ? densityAt(g, e.clientY - r.top) : null;
@@ -56,7 +57,7 @@ function DensityChart({ rows }: { rows: DensityRow[] }) {
             <TipBadge id={R.task} />
             <span>{tasks.get(R.task)?.title ?? R.task}</span>
           </div>
-          <div className="m">{tv(lang, "den.tip", { m: one(R.med), f: one(R.fmed) })}</div>
+          <TipK>{tv(lang, "den.tip", { m: one(R.med), f: one(R.fmed) })}</TipK>
           <div className="s">{tv(lang, "den.tip.s", { n: R.sessions, h: hours(R.wall), t: R.turns, f: R.files })}</div>
         </>
       ),

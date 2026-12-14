@@ -74,6 +74,14 @@ describe("buildHints", () => {
     expect(hints(i)[0].links).toEqual([{ label: "2026-W39", href: "#/v2/timeline/2026-W39" }]);
   });
 
+  it("links a hint dated on a Sunday to the week that starts on it", () => {
+    const R = { from: "2026-10-25", to: "2026-10-31" };
+    const heavy = tokens({ by_model: { m: counts({ cache_read: 1 }) }, cost_usd: 150 });
+    const i = input({ tasks: [task("T")], sessions: [sess("x", "2026-10-25T01:00:00Z", { task_id: "T", tokens: heavy })] });
+    const h = buildHints(i, R, rhythmStats(i, R), new Date("2026-10-27T03:00:00Z")).find((x) => x.id === "costly-session")!;
+    expect(h.links).toEqual([{ label: "2026-W44", href: "#/v2/timeline/2026-W44" }]);
+  });
+
   it("links a 案件 by its v2 address with the id encoded", () => {
     const i = input({ tasks: [task("a b/c", { received_at: "2026-09-01" })] });
     expect(hints(i).find((x) => x.id === "stale-open")!.links).toEqual([{ label: "t a b/c", href: "#/v2/tasks/a%20b%2Fc" }]);

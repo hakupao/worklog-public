@@ -1,8 +1,15 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ConflictError, ValidationError } from "../api/client";
 import { isComposingEvent } from "../lib/ime";
+import { ghostAt } from "../motion/ghost";
+import { d, DUR, EASE, reduced } from "../motion/tokens";
+import { DateField } from "../ui/ov/DateField";
 import { toast } from "./Toast";
+import { diagIdOf, withDiag } from "../diag/report";
+
+/** The parent height tween in flight per parent element (two fields sharing a parent take turns, never stack). */
+const sizing = new WeakMap<HTMLElement, { a: Animation; overflowY: string; clip: boolean }>();
 
 const CONFLICT_MESSAGE = "这条记录已在别处被修改，已刷新为最新内容，请确认后再保存";
 const GENERIC_SAVE_FAILURE = "保存失败";
@@ -31,10 +38,10 @@ export interface InlineEditProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
-  /** The editing-mode `<input>`'s type; ignored when `multiline`. Defaults to "text". "date"
-   *  renders a native date picker — used for a task's 受領日 (task 9), whose value is always a
-   *  plain "YYYY-MM-DD" string sent to the API as-is. */
-  type?: "text" | "date";
+  /** The editing-mode field is a date; ignored when `multiline`. Renders the
+   *  DateField (typeable, with the calendar panel) — a task's 受領日, a report's date cells — whose
+   *  value is always a plain "YYYY-MM-DD" string ("" = cleared) sent to the API as-is. */
+  date?: boolean;
   /** An explicit "restore automatic value" action, shown only while editing. Distinct from saving
    *  an empty/unchanged draft — the caller decides when this is offered (e.g. only when a human
    *  edit already exists to restore from). */
@@ -61,7 +68,7 @@ export function InlineEdit({
   disabled,
   className,
   restore,
-  type = "text",
+  date = false,
   restAriaLabel,
 }: InlineEditProps) {
   const [editing, setEditing] = useState(false);
@@ -84,6 +91,46 @@ export function InlineEdit({
   // deliberately excluded, since focus has already moved somewhere the user chose.
   const displayRef = useRef<HTMLSpanElement | null>(null);
   const returnFocusRef = useRef(false);
+  // view ⇄ edit (motion §9): a crossfade over tap. The side going leaves a copy fading out in place (taken here, while
+  // it is still laid out); the side coming fades in once committed; the parent's height tweens from what it was to what
+  // it now is over the same tap, so the swap never jumps. Under reduced motion it switches at once.
+  const editRef = useRef<HTMLSpanElement | null>(null);
+  const swapped = useRef<{ p: HTMLElement | null; h: number } | null>(null);
+  function switchTo(next: boolean): void {
+    const from = editing ? editRef.current : displayRef.current;
+    if (next !== editing && from && !reduced()) {
+      ghostAt(from, DUR.tap);
+      const p = from.parentElement;
+      swapped.current = { p, h: p ? p.getBoundingClientRect().height : 0 };   // as seen (a running tween included)
+    }
+    setEditing(next);
+  }
+  useLayoutEffect(() => {
+    const sw = swapped.current;
+    if (!sw) return;
+    swapped.current = null;
+    const to = editing ? editRef.current : displayRef.current;
+    if (!to || typeof to.animate !== "function") return;
+    to.animate([{ opacity: 0 }, { opacity: 1 }], { duration: d(DUR.tap), easing: EASE.out });
+    const p = sw.p;
+    if (!p?.isConnected) return;
+    const was = sizing.get(p);
+    was?.a.cancel();                                          // interruptible: the new tween starts from the height seen
+    // clipped on the vertical axis only (sideways overhang — focus rings, hover fills — stays visible), and not at all
+    // when the parent already scrolls: making a scroller clip would drop it and its scrollTop (N6 review L1, L2)
+    const clip = was ? was.clip : getComputedStyle(p).overflowY === "visible";
+    const overflowY = was ? was.overflowY : p.style.overflowY;   // the parent's own, never the clip a running tween set
+    const h = p.getBoundingClientRect().height;
+    if (Math.abs(h - sw.h) < 0.5) { if (was) { sizing.delete(p); if (clip) p.style.overflowY = overflowY; } return; }
+    // a WAAPI tween for the height (the parent's own style.height is never written); clipped while it runs, so the
+    // taller side never spills over what follows, then its own overflow-y is back — also when it is cancelled
+    if (clip) p.style.overflowY = "clip";
+    const a = p.animate({ height: [`${sw.h}px`, `${h}px`] }, { duration: d(DUR.tap), easing: EASE.out });
+    const run = { a, overflowY, clip };
+    sizing.set(p, run);
+    const done = () => { if (sizing.get(p) !== run) return; sizing.delete(p); if (clip) p.style.overflowY = overflowY; };
+    a.finished.then(done, done);
+  }, [editing]);
 
   useEffect(() => {
     if (!editing || !inputRef.current) return;
@@ -113,14 +160,14 @@ export function InlineEdit({
     if (disabled) return;
     setDraft(value);
     setError(null);
-    setEditing(true);
+    switchTo(true);
   }
 
   function cancel() {
     returnFocusRef.current = true;
     setDraft(value);
     setError(null);
-    setEditing(false);
+    switchTo(false);
   }
 
   /** Runs `action`, sharing the saving state and rejection handling between a normal save and a
@@ -130,14 +177,14 @@ export function InlineEdit({
     setError(null);
     try {
       await action();
-      setEditing(false);
+      switchTo(false);
     } catch (err) {
       if (err instanceof ValidationError) {
         setError(err.issues[0]?.message ?? GENERIC_SAVE_FAILURE);
       } else if (err instanceof ConflictError) {
         toast.error(CONFLICT_MESSAGE);
       } else {
-        toast.error(GENERIC_SAVE_FAILURE);
+        toast.error(withDiag(GENERIC_SAVE_FAILURE, diagIdOf(err)));
       }
       // The field stays open with the draft in it, so the pending "put focus back on the display"
       // is void — the refocus above is what should happen instead.
@@ -154,7 +201,7 @@ export function InlineEdit({
     if (saving) return;
     if (draft === value) {
       returnFocusRef.current = returnFocus;
-      setEditing(false);
+      switchTo(false);
       setError(null);
       return;
     }
@@ -240,7 +287,7 @@ export function InlineEdit({
 
   const sharedFieldProps = {
     "aria-label": ariaLabel,
-    className: `inline-edit__field${error ? " is-error" : ""}`,
+    className: `ov-field inline-edit__field${error ? " is-error" : ""}`,
     value: draft,
     placeholder,
     disabled: saving || disabled,
@@ -256,11 +303,19 @@ export function InlineEdit({
   };
 
   return (
-    <span className={`inline-edit${saving ? " is-busy" : ""}`}>
+    <span ref={editRef} className={`inline-edit${saving ? " is-busy" : ""}`}>
       {multiline ? (
         <textarea ref={(el) => { inputRef.current = el; }} rows={2} {...sharedFieldProps} />
+      ) : date ? (
+        // DateField commits a date as soon as it parses, so `draft` is current by the time ↵ or blur arrive; a
+        // draft that is no date consumes its own ↵ and reports !ok on blur — then nothing is saved and the field
+        // stays open with its aria-invalid text (Esc puts the last good value back); a restore press's suppress flag
+        // is spent on that blur too, or it would swallow the next edit's blur-save
+        <DateField ref={(el) => { inputRef.current = el; }} clearable label={ariaLabel} className={sharedFieldProps.className}
+          value={draft || null} disabled={saving || disabled} onChange={(v) => setDraft(v ?? "")} onKeyDown={handleKeyDown}
+          onBlur={(ok) => { if (ok) handleBlur(); else suppressBlurRef.current = false; }} />
       ) : (
-        <input ref={(el) => { inputRef.current = el; }} type={type} {...sharedFieldProps} />
+        <input ref={(el) => { inputRef.current = el; }} type="text" {...sharedFieldProps} />
       )}
       {restore && (
         <button

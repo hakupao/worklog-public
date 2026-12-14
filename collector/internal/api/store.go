@@ -2,24 +2,19 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/hakupao/worklog/collector/internal/model"
 	"github.com/hakupao/worklog/collector/internal/py/pyjson"
+	"github.com/hakupao/worklog/collector/internal/week"
 )
 
 // ErrUnavailable is api_store.ApiUnavailable: the server could not be read, and callers that need
 // the case list must stop rather than guess.
 var ErrUnavailable = errors.New("could not read the server's tasks")
 
-var tokyo = time.FixedZone("JST", 9*3600)
-
-// ThisWeek is the ISO week of now in the Asia/Tokyo calendar, as the /api/weeks routes spell it.
-func ThisWeek(now time.Time) string {
-	y, w := now.In(tokyo).ISOWeek()
-	return fmt.Sprintf("%d-W%02d", y, w)
-}
+// ThisWeek is now's Sunday-first week in the Asia/Tokyo calendar, as the /api/weeks routes spell it.
+func ThisWeek(now time.Time) string { return week.Now(now) }
 
 // Store is api_store.ApiStore: the Worker is the store, and every record goes over the API or into
 // the outbox.

@@ -19,10 +19,11 @@ import { busiest } from "../viz/echarts-theme";
 import { deriveFingerprint, drawFpOmote, drawFpUra, drawHoursOmote, drawHoursUra, FP_HEIGHT, fpAt, HOURS_HEIGHT, type Fingerprint as Fp, type FpGeom } from "../viz/fingerprint";
 import { hh } from "../viz/hours24";
 import { tv } from "../viz/strings";
+import { TipK } from "../../../ui/Tip";
 
-const wdName = (lang: Lang, w: number) => tv(lang, "wd.name", { d: t(lang, `tl.dow.${w + 1}` as StrKey) });
+const wdName = (lang: Lang, w: number) => tv(lang, "wd.name", { d: t(lang, `tl.dow.${w || 7}` as StrKey) });   // w: 0 = Sunday
 
-/** 节律指纹: seven rings of 24 clock hours (Monday inside), each cell its weekday-hour's average wall clock per day;
+/** 节律指纹: seven rings of 24 clock hours (Sunday inside), each cell its weekday-hour's average wall clock per day;
  *  beside it the weekday averages and the hour totals. Needs every weekday in the range (≥ 7 days, as 星期均值). The
  *  brightest cell as the key figure. */
 export function Fingerprint({ id, num }: ViewProps) {
@@ -53,7 +54,7 @@ function Rings({ fp }: { fp: Fp }) {
   const geom = useRef<FpGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawFpOmote(x, fp, { w, h }, bodyFont) : drawFpUra(x, fp, { w, h, offX, offY }, glyphOf(lang));
-  }, [fp, world, lang, tick]);
+  }, [fp, world, lang, tick], undefined, { dataDeps: [fp] });
   useEffect(() => { setTip(null); }, [fp, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, c = g ? fpAt(g, e.clientX - r.left, e.clientY - r.top) : null;
@@ -61,7 +62,7 @@ function Rings({ fp }: { fp: Fp }) {
       x: e.clientX, y: e.clientY, body: (
         <>
           <div className="h">{tv(lang, "fp.tip", { w: wdName(lang, c.w), a: hh(c.h), b: hh(c.h + 1) })}</div>
-          <div className="m">{tv(lang, "fp.avg", { m: Math.round(fp.av[c.w][c.h]) })}</div>
+          <TipK>{tv(lang, "fp.avg", { m: Math.round(fp.av[c.w][c.h]) })}</TipK>
           <div className="s">{tv(lang, "fp.tot", { h: hours(fp.hm[c.w][c.h]), n: fp.wd.n[c.w] })}</div>
         </>
       ),
@@ -76,7 +77,7 @@ function WeekdayRows({ fp, best }: { fp: Fp; best: number }) {
     <div className="st-list" style={{ "--bc": "72px minmax(0,1fr) 184px" } as CSSProperties}>
       {fp.wd.avg.map((m, w) => (
         <div key={w} className="st-r">
-          <span className="nm"><Led tier={w >= 5 ? 2 : 1} fit text={wdName(lang, w)} /></span>
+          <span className="nm"><Led tier={w === 0 || w === 6 ? 2 : 1} fit text={wdName(lang, w)} /></span>
           <ListBar frac={max > 0 ? (m ?? 0) / max : 0} color={w === best ? C.WARM : undefined} />
           <span className="r"><Led tier={1} fit color={w === best ? C.WARM : C.AMBER} text={tv(lang, "weekday.perDay", { v: hours(m ?? 0) })} /></span>
         </div>
@@ -90,10 +91,10 @@ function HourBars({ fp }: { fp: Fp }) {
   const ref = useCanvas((x, w, h, offX, offY) => {
     if (world === "omote") drawHoursOmote(x, fp.hours, fp.bestH, { w, h }, bodyFont);
     else drawHoursUra(x, fp.hours, fp.bestH, { w, h, offX, offY });
-  }, [fp, world]);
+  }, [fp, world], undefined, { dataDeps: [fp] });
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), h = Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * 24);
-    setTip(h >= 0 && h < 24 ? { x: e.clientX, y: e.clientY, body: <><div className="h">{`${hh(h)}–${hh(h + 1)}`}</div><div className="m">{tv(lang, "wall", { v: hours(fp.hours[h]) })}</div></> } : null);
+    setTip(h >= 0 && h < 24 ? { x: e.clientX, y: e.clientY, body: <><div className="h">{`${hh(h)}–${hh(h + 1)}`}</div><TipK>{tv(lang, "wall", { v: hours(fp.hours[h]) })}</TipK></> } : null);
   };
   return <canvas ref={ref} className="sv-fph" style={{ ...fade, height: HOURS_HEIGHT }} aria-hidden="true" onPointerMove={move} onPointerLeave={() => setTip(null)} />;
 }

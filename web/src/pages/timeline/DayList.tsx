@@ -1,4 +1,5 @@
-import { useEffect, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { useLayoutFlip } from "../../motion/flip";
 import type { Note, Session, Task } from "../../api/types";
 import { jstDateOf } from "../../lib/jst";
 import { fmtMoney } from "../../i18n/format";
@@ -19,6 +20,7 @@ import { SessionTip } from "./SessionTip";
 import type { TlPatch, TlState } from "./state";
 import type { TimelineData } from "./useTimelineData";
 import type { WeekLayout } from "./week";
+import { diagIdOf, withDiag } from "../../diag/report";
 
 const hm = (m: number) => elapsed(m * 60_000);
 const HEADS: StrKey[] = ["tl.h.time", "tl.h.code", "tl.h.title", "tl.h.mach", "tl.h.min", "tl.h.turns"];
@@ -41,6 +43,8 @@ export function DayList({ L, st, day, data, set }: { L: WeekLayout; st: TlState;
     ? t(lang, "tl.d.unSub", { n: nS, m: nN, h: hm((data.unlinked ?? []).filter((s) => !st.dir || s.cwd === st.dir).reduce((n, s) => n + s.minutes_effective, 0)) })
     : t(lang, "tl.d.sub", { n: nS, m: nN, w: ((band?.wall ?? 0) / 60).toFixed(1), h: ((band?.minutes ?? 0) / 60).toFixed(1) });
   const openKey = st.open ? `${st.open.kind}:${st.open.id}` : null;
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutFlip(list, [rows.map((r) => r.key).join(), unFailed]);     // §8: rows glide, removed rows fade
   return (
     <section className="tl-day" aria-label={title} tabIndex={-1}>
       <div className="sec">
@@ -56,10 +60,10 @@ export function DayList({ L, st, day, data, set }: { L: WeekLayout; st: TlState;
         <span className="r"><Mod id="timeline.cost"><Led ui tier={3} fit text={t(lang, "tl.h.cost")} /></Mod></span>
         <span />
       </div>
-      <div role="list" className="rows">
+      <div ref={list} role="list" className="rows">
         {unFailed
           ? <div className="srow empty" role="alert">
-              <Led ui tier={2} fit text={t(lang, "tl.d.unError")} />
+              <Led ui tier={2} fit text={withDiag(t(lang, "tl.d.unError"), diagIdOf(data.unlinkedError))} />
               <button type="button" className="key dim" onClick={data.refetchUnlinked}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>
             </div>
           : rows.length === 0
@@ -105,7 +109,8 @@ function SessionRow({ s, date, withDate, live, tasks, sel, onOpen }: {
       onPointerLeave={() => setTip(null)}>
       <Led tier={1} fit text={time} />
       {k ? <TaskBadge id={k} height={BADGE_H.row} /> : <Led tier={1} fit color={lc} text={[{ t: taskCode(null), kind: "dim" }]} />}
-      <span className="nm"><Led ui tier={1} clip className="fill" task={k ?? undefined} text={title} /></span>
+      {/* data (task title + summary), not `ui`: it switches once, in the language data wave (§6) */}
+      <span className="nm"><Led tier={1} clip className="fill" task={k ?? undefined} text={title} /></span>
       <Led tier={2} fit text={machineLabel(s.machine)} />
       <span className="r"><Led tier={1} fit color={C.GREEN} text={hm(s.minutes_on_day ?? s.minutes_effective)} /></span>
       <span className="r"><Led tier={2} fit text={String(s.turns)} /></span>

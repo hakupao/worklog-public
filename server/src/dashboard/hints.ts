@@ -1,4 +1,4 @@
-import { daysBetween, isoWeekOf, jstDate } from "../jst";
+import { daysBetween, weekOf, jstDate } from "../jst";
 import type { Range } from "./range";
 import { noteDate, sessionDate, sharesIn, tokenTotal, UNLINKED } from "./stats";
 import type { DashInput, DashTask, Hint, RhythmStats } from "./types";
@@ -18,7 +18,7 @@ const pctOf = (x: number) => Math.round(x * 100);
 const pct = (x: number) => `${pctOf(x)}%`;
 const hoursOf = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
 const weekLinks = (dates: string[]) =>
-  [...new Set(dates.map(isoWeekOf))].sort().reverse().slice(0, MAX_LINKS).map((w) => ({ label: w, href: `#/v2/timeline/${w}` }));
+  [...new Set(dates.map(weekOf))].sort().reverse().slice(0, MAX_LINKS).map((w) => ({ label: w, href: `#/v2/timeline/${w}` }));
 const taskLinks = (tasks: DashTask[]) => tasks.slice(0, MAX_LINKS).map((t) => ({ label: t.title, href: `#/v2/tasks/${encodeURIComponent(t.id)}` }));
 
 export function buildHints(i: DashInput, r: Range, rhythm: RhythmStats, now: Date): Hint[] {

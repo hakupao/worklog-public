@@ -50,7 +50,7 @@ describe("deriveHeadlines — the shared fixture (hand-computed)", () => {
   });
 
   it("weekdays: only Monday (360) and Tuesday (90) are in the range — busiest Monday, quietest Tuesday (unreached weekdays ignored)", () => {
-    expect(h.wd).toEqual({ best: 0, avg: 360, low: 1, lowAvg: 90 });
+    expect(h.wd).toEqual({ best: 1, avg: 360, low: 2, lowAvg: 90 });   // 0 = Sunday
   });
 
   it("costliest priced session: D, $6, unlinked, 215K tokens (B unpriced and F not collected never win)", () => {
@@ -72,7 +72,7 @@ describe("deriveHeadlines — edges", () => {
     expect(h.end).toBe(10.25);          // 9/23 09:30 → 4.5, 9/24 21:00 → 16
     expect(h.streak).toEqual({ len: 2, from: "2026-09-23", to: "2026-09-24" });
     expect(streakOf(days.slice(0, 2))).toEqual({ len: 1, from: "2026-09-21", to: "2026-09-21" });
-    expect(h.wd).toEqual({ best: 3, avg: 180, low: 1, lowAvg: 0 });
+    expect(h.wd).toEqual({ best: 4, avg: 180, low: 2, lowAvg: 0 });    // Thursday, Tuesday
     expect([h.active, h.days]).toEqual([3, 4]);
   });
 

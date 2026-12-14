@@ -14,8 +14,19 @@ const PDF_PATH = /^\/api\/reports\/[^/]+\/pdf$/;
 /** The newest "PDF" the UI asked for, waiting for the UI's own save (an <a download> click on a blob URL). */
 let pendingPdf: { name: string; html: string } | null = null;
 
+/** ?delay=800-1500 (or ?delay=800): every /api/ answer waits that long, so production's "data arrives late" shows
+ *  in the demo too (motion plan M2–M4 prechecks). Demo build only. */
+function delayRange(search: string): [number, number] | null {
+  const m = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(new URLSearchParams(search).get("delay") ?? "");
+  if (!m) return null;
+  const a = +m[1], b = m[2] ? +m[2] : a;
+  return a <= b && b <= 5000 ? [a, b] : null;
+}
+const DELAY = delayRange(location.search);
+
 async function callApp(app: DemoApp, req: Request): Promise<Response> {
   const url = new URL(req.url), t0 = performance.now();
+  if (DELAY) await new Promise((r) => setTimeout(r, DELAY[0] + Math.random() * (DELAY[1] - DELAY[0])));
   const res = await app.fetch(await toAppRequest(req));
   const entry: ApiLogEntry = { method: req.method, path: url.pathname + url.search, status: res.status, ms: Math.round(performance.now() - t0), lang: req.headers.get("X-Lang") };
   if (!res.ok) entry.body = (await res.clone().text()).slice(0, 300);

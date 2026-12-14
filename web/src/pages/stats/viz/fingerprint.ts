@@ -1,4 +1,4 @@
-// 节律指纹 (`fingerprint`, lab s5): a radial clock of seven rings — Monday innermost, Sunday outermost — each cut
+// 节律指纹 (`fingerprint`, lab s5): a radial clock of seven rings — Sunday innermost, Saturday outermost — each cut
 // into the 24 JST clock hours (0:00 just right of a small gap at the top, clockwise); a cell is as bright as that
 // weekday-hour's average wall clock per day (÷ that weekday's 5:00 days in the range, idle ones included), against
 // the brightest. The weekday is the 5:00 day's; the hour is the clock's. Beside it: the weekday averages (星期均值's
@@ -6,7 +6,7 @@
 import { OMOTE_UNIT, PITCH } from "../../../led/lattice";
 import type { Glyph } from "../../../prefs/types";
 import { C } from "../../../ui/palette";
-import { cutDays, weekdayOf } from "./day";
+import { cutDays, dowSun } from "./day";
 import { lattice } from "./dayview";
 import { busiest } from "./echarts-theme";
 import { deriveHours24, hh } from "./hours24";
@@ -15,7 +15,7 @@ import { deriveWeekday, type WeekdayAvg } from "./weekday";
 
 type BitsFn = Parameters<typeof lattice>[4];
 
-/** `hm[w][h]`: wall-clock minutes on weekday w (0 = Monday) at clock hour h; `av` = hm ÷ that weekday's days (0 for
+/** `hm[w][h]`: wall-clock minutes on weekday w (0 = Sunday) at clock hour h; `av` = hm ÷ that weekday's days (0 for
  *  a weekday the range does not reach); `best` = the first brightest cell; `hours` = the hour totals and `bestH`
  *  the busiest hour (−1 without wall clock); `wd` = the weekday averages. */
 export interface Fingerprint { hm: number[][]; av: number[][]; max: number; best: { w: number; h: number } | null; hours: number[]; bestH: number; wd: WeekdayAvg }
@@ -28,7 +28,7 @@ export function deriveFingerprint(segs: readonly Seg[], days: readonly DayAgg[])
     byDay.set(q.date, xs);
   }
   const hm = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
-  for (const [date, xs] of byDay) deriveHours24(xs).forEach((m, h) => { hm[weekdayOf(date)][h] += m; });
+  for (const [date, xs] of byDay) deriveHours24(xs).forEach((m, h) => { hm[dowSun(date)][h] += m; });
   const wd = deriveWeekday(days);
   const av = hm.map((row, w) => row.map((m) => (wd.n[w] ? m / wd.n[w] : 0)));
   let best: Fingerprint["best"] = null, max = 0;
@@ -84,7 +84,7 @@ export function drawFpUra(x: CanvasRenderingContext2D, fp: Fingerprint, g: { w: 
     const a = angOf(h), r = R + 6;
     L.text(String(h), Math.round(cx + Math.sin(a) * r), Math.round(cy - Math.cos(a) * r) - 3, "center", fp.bestH >= 0 && h === fp.bestH - (fp.bestH % 3) ? 0.6 : 0.36, C.AMBER);
   }
-  for (const ring of [0, 6]) L.dot(cx, Math.round(cy - (R0 + (ring + 0.5) * w)), C.WARM, 0.5, 0.3);   // Monday / Sunday at the gap
+  for (const ring of [0, 6]) L.dot(cx, Math.round(cy - (R0 + (ring + 0.5) * w)), C.WARM, 0.5, 0.3);   // Sunday / Saturday at the gap
   if (fp.bestH >= 0) {
     L.text(String(fp.bestH).padStart(2, "0"), cx, cy - 9, "center", 1, C.AMBER, 8, 2);
     L.text(":00", cx, cy + 9, "center", 0.5, C.AMBER);

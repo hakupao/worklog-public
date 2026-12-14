@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  clockHour, cutDays, day5, DAY_MS, dayStartMs, daysOf, HOUR_MS, hourOf5, isoWeekKey, weekdayOf, weekMonday,
+  clockHour, cutDays, day5, DAY_MS, dayStartMs, daysOf, HOUR_MS, hourOf5, dowSun, weekKey, weekStart,
 } from "../src/pages/stats/viz/day";
 import { jst } from "./viz-fixture";
+import table from "../../server/test/fixtures/sunday-weeks.json";
 
 describe("7b day helpers (5:00 days, JST, epoch ms)", () => {
   it("constants", () => {
@@ -47,23 +48,22 @@ describe("7b day helpers (5:00 days, JST, epoch ms)", () => {
     expect(clockHour(jst("2026-09-21T23:59"))).toBe(23);
   });
 
-  it("weekdayOf: 0 = Monday … 6 = Sunday; weekMonday", () => {
-    expect(weekdayOf("2026-09-21")).toBe(0);
-    expect(weekdayOf("2026-09-26")).toBe(5);
-    expect(weekdayOf("2026-09-27")).toBe(6);
-    expect(weekMonday("2026-09-27")).toBe("2026-09-21");
-    expect(weekMonday("2026-09-21")).toBe("2026-09-21");
-    expect(weekMonday("2026-10-01")).toBe("2026-09-28");
-    expect(weekMonday("2027-01-01")).toBe("2026-12-28");
+  it("dowSun: 0 = Sunday … 6 = Saturday; weekStart is the Sunday", () => {
+    expect(dowSun("2026-10-25")).toBe(0);
+    expect(dowSun("2026-10-26")).toBe(1);
+    expect(dowSun("2026-10-31")).toBe(6);
+    expect(weekStart("2026-10-25")).toBe("2026-10-25");
+    expect(weekStart("2026-10-31")).toBe("2026-10-25");
+    expect(weekStart("2027-01-01")).toBe("2026-12-27");
   });
 
-  it("isoWeekKey: the week belongs to its Thursday's year", () => {
-    expect(isoWeekKey("2026-10-01")).toBe("2026-W40");
-    expect(isoWeekKey("2026-09-21")).toBe("2026-W39");
-    expect(isoWeekKey("2026-09-27")).toBe("2026-W39");
-    expect(isoWeekKey("2027-01-01")).toBe("2026-W53");
-    expect(isoWeekKey("2025-12-29")).toBe("2026-W01");
-    expect(isoWeekKey("2026-01-01")).toBe("2026-W01");
+  it("weekKey / weekStart follow the shared Sunday-week table (a Sunday opens the next ISO week's key)", () => {
+    for (const row of table) {
+      expect(weekKey(row.date), row.date).toBe(row.week);
+      expect(weekStart(row.date), row.date).toBe(row.sunday);
+    }
+    expect(weekKey("2026-09-20")).toBe("2026-W39");
+    expect(weekKey("2027-01-01")).toBe("2026-W53");
   });
 
   it("cutDays splits [a, b) at every 05:00", () => {

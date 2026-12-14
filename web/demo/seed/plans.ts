@@ -2,7 +2,7 @@
 // The rows are written with SQL because the API stamps created_at / started_at with "now" and draws random ids, and the
 // 週報 digests read plan goals by created_at (report/digest-context.ts). The verdicts go through the real judgement
 // route (fingerprint from judge-input), then only their times are moved back to the evening they ran.
-import { ISO_WEEKS, TODAY, WORKDAYS, addDays, iso, isoWeekOf, jstMs, stamp } from "./calendar";
+import { TODAY, WEEKS, WORKDAYS, addDays, iso, jstMs, stamp, weekOf } from "./calendar";
 import type { Translations } from "./i18n";
 import { DETAILS, dayItem, fill, judgeNote } from "./phrases";
 import type { Progress } from "./progress";
@@ -55,7 +55,7 @@ const FIXED_ITEMS = [
     ["T20260909-01"], ["2026-09-09", hm(16, 0)], "done", ["2026-10-02", hm(17, 40)]),
 ];
 
-const lastWorkdayOf = (week: string) => WORKDAYS.filter((d) => isoWeekOf(d) === week).pop()!;
+const lastWorkdayOf = (week: string) => WORKDAYS.filter((d) => weekOf(d) === week).pop()!;
 const doneBy = (task: TaskDef, date: string) => task.end?.status === "done" && task.end.date < date;
 
 function buildPlanItems(prog: Progress): PlanDef[] {
@@ -72,13 +72,13 @@ function buildPlanItems(prog: Progress): PlanDef[] {
   // 本周: the week's two or three biggest 案件, set on its first working morning; closed on its last evening
   // (done when the week put ≥ 4 h into it). Last week's smallest stays open: the 上周遗留 example.
   const ordinal = new Map<string, number>();
-  for (const week of ISO_WEEKS) {
-    const days = WORKDAYS.filter((d) => isoWeekOf(d) === week);
+  for (const week of WEEKS) {
+    const days = WORKDAYS.filter((d) => weekOf(d) === week);
     if (days.length === 0) continue;
     const ranked = TASKS.map((x) => ({ x, m: days.reduce((s, d) => s + prog.minutesOn(x.id, d), 0) }))
       .filter((r) => r.m > 0).sort((a, b) => b.m - a.m);
     const top = ranked.slice(0, ranked[2] && ranked[2].m >= 180 ? 3 : 2);
-    const current = week === isoWeekOf(TODAY), last = week === isoWeekOf(addDays(TODAY, -7));
+    const current = week === weekOf(TODAY), last = week === weekOf(addDays(TODAY, -7));
     const smallest = top[top.length - 1];
     for (const { x, m } of top) {
       const k = ordinal.get(x.id) ?? 0;
@@ -145,7 +145,7 @@ export async function seedPlans(ctx: SeedCtx, prog: Progress, tr: Translations):
     for (const x of scheduled) {
       if (list.length >= 6) break;
       if (list.some((d) => d.tasks.includes(x.id))) continue;
-      const wk = items.find((p) => p.horizon === "week" && p.week === isoWeekOf(date) && p.tasks.includes(x.id) && activeOn(p, date));
+      const wk = items.find((p) => p.horizon === "week" && p.week === weekOf(date) && p.tasks.includes(x.id) && activeOn(p, date));
       if (wk) add({ planId: wk.id, tasks: wk.tasks, said: wk.said, detail: null, carried: false });
       else add({ planId: null, tasks: [x.id], said: { tri: dayItem(x.short, prog.objectOn(x, date)), src: R.weighted(LANGS) }, detail: null, carried: false });
     }

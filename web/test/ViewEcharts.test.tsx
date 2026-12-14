@@ -84,11 +84,11 @@ describe("weekday — 星期均值", () => {
     page();
     const sec = await viewOf("星期均值");
     await waitFor(() => expect(ink(sec.querySelector(".sv-h")!)).toContain("|最忙 周一"));
-    expect(sec.querySelector(".v2-sr")!.textContent).toBe("每天平均墙钟：一 1.5h、二 0.4h、三 0h、四 0h、五 0h、六 0h、日 0.3h");
+    expect(sec.querySelector(".v2-sr")!.textContent).toBe("每天平均墙钟：日 0.3h、一 1.5h、二 0.4h、三 0h、四 0h、五 0h、六 0h");
     await waitFor(() => expect(optionIn(sec)).toBeDefined());
     const o = optionIn(sec)!;
-    expect(o.yAxis.data).toEqual(["一", "二", "三", "四", "五", "六", "日"]);
-    expect(o.series[1].data.map((d: { value: number }) => d.value)).toEqual([1.5, 0.4, 0, 0, 0, 0, 0.3]);
+    expect(o.yAxis.data).toEqual(["日", "一", "二", "三", "四", "五", "六"]);
+    expect(o.series[1].data.map((d: { value: number }) => d.value)).toEqual([0.3, 1.5, 0.4, 0, 0, 0, 0]);
   });
 
   it("fewer than seven days (one day, 9/21, with work in it): one dim line, no chart — hours24 still draws", async () => {

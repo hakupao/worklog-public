@@ -16,7 +16,7 @@ import { deriveWeekday, weekdayOption } from "../viz/weekday";
 export function Weekday({ id, num }: ViewProps) {
   const { lang } = useV2(), { days } = useViz();
   const w = useMemo(() => deriveWeekday(days), [days]);
-  const names = useMemo(() => Array.from({ length: 7 }, (_, i) => t(lang, `tl.dow.${i + 1}` as StrKey)), [lang]);
+  const names = useMemo(() => Array.from({ length: 7 }, (_, i) => t(lang, `tl.dow.${i || 7}` as StrKey)), [lang]);
   const option = useCallback((world: World) => weekdayOption(world, w, names, lang), [w, names, lang]);
   const best = busiest(w.avg);
   if (days.length < 7 || best < 0) return <ViewFrame id={id} num={num}><Thin /></ViewFrame>;

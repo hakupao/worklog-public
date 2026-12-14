@@ -1,3 +1,5 @@
+import { weekStartOf } from "../../lib/jst";
+
 export type Preset = "day" | "week" | "month" | "4w" | "3m";
 export const PRESETS: { key: Preset; label: string }[] = [
   { key: "day", label: "今天" }, { key: "week", label: "本周" }, { key: "month", label: "本月" },
@@ -7,7 +9,6 @@ export const PRESETS: { key: Preset; label: string }[] = [
 const DAY = 86_400_000;
 const addDays = (date: string, n: number) =>
   new Date(Date.parse(date + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
-const mondayOf = (date: string) => addDays(date, -((new Date(date + "T00:00:00Z").getUTCDay() + 6) % 7));
 /** First day of the month `n` months before the one `date` is in (n = 0 is that month). */
 const monthStart = (date: string, n: number) => {
   const d = new Date(date + "T00:00:00Z");
@@ -22,13 +23,13 @@ export function presetRange(preset: Preset, today: string): { from: string; to: 
 const ROLLING: Partial<Record<Preset, number>> = { day: 1, "4w": 28, "3m": 90 };
 
 /** The range `offset` steps before the preset's current one (offset 0 = presetRange). The current
- *  week and month end today; earlier ones are whole (Mon–Sun, 1st–last). Rolling presets step by
+ *  week and month end today; earlier ones are whole (Sun–Sat, 1st–last). Rolling presets step by
  *  their own length so pages are back to back. `to` never passes today, since offset is >= 0. */
 export function rangeAt(preset: Preset, offset: number, today: string): { from: string; to: string } {
   switch (preset) {
     case "week": {
-      if (offset === 0) return { from: mondayOf(today), to: today };
-      const from = addDays(mondayOf(today), -7 * offset);
+      if (offset === 0) return { from: weekStartOf(today), to: today };
+      const from = addDays(weekStartOf(today), -7 * offset);
       return { from, to: addDays(from, 6) };
     }
     case "month": {

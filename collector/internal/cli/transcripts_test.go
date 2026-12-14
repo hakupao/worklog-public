@@ -356,7 +356,9 @@ func TestCLITranscripts(t *testing.T) {
 			if !e.compareStderr && errOut == "" {
 				t.Errorf("stderr is empty; a usage error must say something")
 			}
-			compareRequests(t, r.stub.requests(), e.requests)
+			// The goldens predate the diagnostics report, which is best effort and outside the contract they pin.
+			got := slices.DeleteFunc(r.stub.requests(), func(q seen) bool { return q.URI == "/api/diag/collector" })
+			compareRequests(t, got, e.requests)
 			compareClaude(t, r.w.runner.recorded(), e.claude)
 			if name == "harvest_outbox_non_object" {
 				b, err := os.ReadFile(filepath.Join(r.w.outbox(), "rejected", "1791000000000000005-zzzzzz.json"))

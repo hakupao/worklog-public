@@ -12,7 +12,7 @@ export const DOC_EXTENSIONS = [".md", ".html", ".htm", ".pdf", ".docx", ".doc", 
  *  scratch. Compared lower-cased. */
 export const PROCESS_DIRS = [
   "sdd", "evidence", "failures", "checkpoints", "subagent_prompts", "superpowers", ".superpowers", ".omc", ".claude",
-  ".codex", "scratchpad", "reviews", "plans", "work", ".work", "tmp", "temp", "cleanup", "brainstorm",
+  ".codex", ".gemini", "scratchpad", "reviews", "plans", "work", ".work", "tmp", "temp", "cleanup", "brainstorm",
   "handoffs", "tests", "test", "fixtures", "node_modules", ".github", "attempts", "archive", "template", "templates",
 ];
 

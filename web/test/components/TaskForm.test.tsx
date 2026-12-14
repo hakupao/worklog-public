@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "../../src/api/types";
 import { TaskForm } from "../../src/components/TaskForm";
 import * as jst from "../../src/lib/jst";
+import { listLabels, pickOption } from "../helpers";
 
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -98,16 +99,28 @@ describe("TaskForm", () => {
     expect(within(dialog).getByLabelText("案件名")).toHaveValue("いつかやる");
   });
 
-  it("依頼元 is backed by a datalist populated from useRequesters", async () => {
+  it("依頼元 is a free Listbox populated from useRequesters; a new name gets the 新增 row", async () => {
     renderForm();
     const dialog = await screen.findByRole("dialog");
-    const requesterInput = within(dialog).getByLabelText("依頼元") as HTMLInputElement;
-    const listId = requesterInput.getAttribute("list");
-    expect(listId).toBeTruthy();
-    await waitFor(() => {
-      const datalist = document.getElementById(listId!) as HTMLDataListElement;
-      expect(Array.from(datalist.options).map((o) => o.value)).toEqual(["田中", "鈴木"]);
-    });
+    const requesterInput = within(dialog).getByRole("combobox", { name: "依頼元" }) as HTMLInputElement;
+    await waitFor(() => expect(listLabels(requesterInput)).toEqual(["田中", "鈴木"]));
+    expect(requesterInput.getAttribute("aria-required")).toBe("true");
+    fireEvent.change(requesterInput, { target: { value: "山田" } });
+    expect(requesterInput.value).toBe("山田");
+    expect(listLabels(requesterInput)).toEqual(["＋ 新增依頼元「山田」"]);
+    fireEvent.change(requesterInput, { target: { value: "田" } });
+    pickOption(requesterInput, "田中");
+    expect(requesterInput.value).toBe("田中");
+  });
+
+  it("依頼元 rows carry their task count (「n 件」, from the tasks list); a name with no task has no hint", async () => {
+    renderForm({}, { "GET /api/tasks": [makeTask({ id: "T1", requester: "田中、佐藤" }), makeTask({ id: "T2", requester: "田中" })] });
+    const dialog = await screen.findByRole("dialog");
+    const cb = within(dialog).getByRole("combobox", { name: "依頼元" });
+    await waitFor(() => expect(listLabels(cb)).toEqual(["田中", "鈴木"]));
+    const hint = (label: string) => screen.getAllByRole("option").find((o) => o.querySelector(".t")?.textContent === label)!.querySelector(".n")?.textContent;
+    await waitFor(() => expect(hint("田中")).toBe("2 件"));
+    expect(hint("鈴木")).toBeUndefined();
   });
 
   it("does not submit when 依頼元 is required-but-whitespace-only, and shows a field message", async () => {
@@ -195,6 +208,30 @@ describe("TaskForm", () => {
     expect(postCalls(fetchMock)).toBe(1);
   });
 
+  it("⌘↵ in 案件名 submits; Ctrl↵ from 考え方 too (a textarea's plain Enter stays a newline)", async () => {
+    const requests: Record<string, unknown>[] = [];
+    renderForm({}, { "POST /api/tasks": createTaskRoute(requests) });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("依頼元"), { target: { value: "田中" } });
+    fireEvent.change(within(dialog).getByLabelText("案件名"), { target: { value: "新案件" } });
+    fireEvent.keyDown(within(dialog).getByLabelText("考え方"), { key: "Enter" });
+    expect(requests).toHaveLength(0);
+    fireEvent.keyDown(within(dialog).getByLabelText("案件名"), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(requests).toHaveLength(1));
+    fireEvent.keyDown(within(dialog).getByLabelText("考え方"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(requests).toHaveLength(2));
+  });
+
+  it("is a B window in <body>: head 新建案件, one ruled row per field, 取消 / 创建 (⌘↵) in the action bar", async () => {
+    renderForm();
+    const dialog = await screen.findByRole("dialog", { name: "新建案件" });
+    expect(dialog.classList.contains("ov-win")).toBe(true);
+    expect(dialog.parentElement!.parentElement).toBe(document.body);
+    expect([...dialog.querySelectorAll(".ov-row .lb")].map((l) => l.textContent)).toEqual(["依頼元", "案件名", "项目", "受領日", "考え方"]);
+    expect([...dialog.querySelectorAll(".ov-bar .ov-btn")].map((b) => b.textContent)).toEqual(["取消", "创建⌘↵"]);
+    expect(dialog.querySelector(".dialog, .dialog-backdrop")).toBeNull();
+  });
+
   it("Esc calls onCancel", async () => {
     const { onCancel } = renderForm();
     const dialog = await screen.findByRole("dialog");
@@ -209,10 +246,10 @@ describe("TaskForm", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("accessibility: Tab from the last field wraps to the first, Shift+Tab from the first wraps to the last", async () => {
+  it("accessibility: Tab from the last control wraps to the first (the head's [ESC]), Shift+Tab from the first wraps to the last", async () => {
     renderForm();
     const dialog = await screen.findByRole("dialog");
-    const requesterInput = within(dialog).getByLabelText("依頼元");
+    const requesterInput = within(dialog).getByRole("button", { name: /ESC/ });
     const createButton = within(dialog).getByRole("button", { name: "创建" });
 
     createButton.focus();
@@ -222,5 +259,23 @@ describe("TaskForm", () => {
     requesterInput.focus();
     fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(createButton);
+  });
+
+  it("a partial 受領日 (2026-10-) blocks 创建: no POST, the field says why (overlays Task 8 fix 1)", async () => {
+    const requests: Record<string, unknown>[] = [];
+    renderForm({}, { "POST /api/tasks": createTaskRoute(requests) });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("依頼元"), { target: { value: "田中" } });
+    fireEvent.change(within(dialog).getByLabelText("案件名"), { target: { value: "新案件" } });
+    fireEvent.change(within(dialog).getByLabelText("受領日"), { target: { value: "2026-10-" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("请输入有效日期");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(requests).toHaveLength(0);
+    // a whole date again: 创建 goes through
+    fireEvent.change(within(dialog).getByLabelText("受領日"), { target: { value: "2026-10-01" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].received_at).toBe("2026-10-01");
   });
 });

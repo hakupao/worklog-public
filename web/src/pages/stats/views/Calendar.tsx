@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type PointerEvent } from "react";
+import { makeCalendar } from "../../../cal/calendar";
 import { hours } from "../../../lib/format";
 import { useCanvas } from "../../../chart/useCanvas";
 import type { StrKey } from "../../../i18n/strings";
@@ -16,11 +17,14 @@ import { CAL_HEIGHT, calAt, deriveCalendar, drawCalendarOmote, drawCalendarUra, 
 import { tv } from "../viz/strings";
 import { DayTip } from "./Waterfall";
 
-/** 日历热力: weeks × weekdays, a bar per day as long as its wall clock, whiter the more it ran in parallel; the
+/** Row order Sunday first (tl.dow.7 = 日). */
+const ROW_DOW = [7, 1, 2, 3, 4, 5, 6];
+
+/** 日历热力: Sunday-first weeks × weekdays, 祝日 / breaks / weekends tinted (此刻's month colours), a bar per day as long as its wall clock, whiter the more it ran in parallel; the
  *  longest streak marked, weeks the range cuts labelled dim. Active days as the key figure. */
 export function Calendar({ id, num }: ViewProps) {
-  const { lang } = useV2(), { days } = useViz();
-  const cal = useMemo(() => deriveCalendar(days), [days]);
+  const { lang, prefs } = useV2(), { days } = useViz();
+  const cal = useMemo(() => deriveCalendar(days, { kindOf: makeCalendar(prefs.cal).kindOf }), [days, prefs.cal]);
   const active = days.filter((d) => d.union > 0).length;
   if (days.length < 2 || active === 0) return <ViewFrame id={id} num={num}><Thin /></ViewFrame>;
   const top = days.reduce((m, d) => (d.union > m.union ? d : m));
@@ -37,11 +41,11 @@ export function Calendar({ id, num }: ViewProps) {
 function CalChart({ cal }: { cal: Cal }) {
   const { lang } = useV2(), world = useWorld(), setTip = useTip(), tick = useFontTick(lang), fade = useFade();
   const geom = useRef<CalGeom | null>(null);
-  const labels = useMemo(() => Array.from({ length: 7 }, (_, i) => t(lang, `tl.dow.${i + 1}` as StrKey)), [lang]);
+  const labels = useMemo(() => ROW_DOW.map((d) => t(lang, `tl.dow.${d}` as StrKey)), [lang]);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawCalendarOmote(x, cal, labels, { w, h }, bodyFont)
       : drawCalendarUra(x, cal, labels, { w, h, offX, offY }, glyphOf(lang), lang === "en" ? 8 : 10);
-  }, [cal, labels, world, lang, tick]);
+  }, [cal, labels, world, lang, tick], undefined, { dataDeps: [cal] });
   useEffect(() => { setTip(null); }, [cal, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, c = g ? calAt(g, cal, e.clientX - r.left, e.clientY - r.top) : null;

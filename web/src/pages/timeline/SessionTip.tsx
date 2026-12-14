@@ -9,6 +9,7 @@ import { lineColor } from "../../ui/palette";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
 import { taskCode } from "../now/format";
 import { linkedTask } from "./rows";
+import { TipK } from "../../ui/Tip";
 
 /** The glass tip for a session, from a band dot or a row: task (or 未关联), when, where, how long, cost, summary. */
 export function SessionTip({ s, date, tasks, lang, live, from, to }: {
@@ -23,11 +24,11 @@ export function SessionTip({ s, date, tasks, lang, live, from, to }: {
         {k && <><TaskBadge id={k} height={BADGE_H.tip} /><span className="code" style={{ "--lc": lineColor(k) } as CSSProperties}>{taskCode(k)}</span></>}
         {task ? <span>{task.title}</span> : <span className="un">{t(lang, "tl.unlinked")}</span>}
       </div>
-      <div className="m">
+      <TipK>
         {mdOf(date)} {hmOf(a)}–{hmOf(b)} · {machineLabel(s.machine)} · {t(lang, "now.tip.min", { n: s.minutes_on_day ?? s.minutes_effective })}
         {live ? ` · ${t(lang, "now.tip.live")}` : ""}
         {cost !== null ? ` · ${fmtMoney(cost, lang)}` : ""}
-      </div>
+      </TipK>
       {s.summary_effective && <div className="s">{s.summary_effective}</div>}
     </>
   );

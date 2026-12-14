@@ -2,12 +2,18 @@ import type { KeyboardEvent } from "react";
 import { useRef, useState } from "react";
 import { useCreateNote } from "../api/queries";
 import { ValidationError } from "../api/client";
+import { t } from "../i18n/t";
 import { isComposingEvent } from "../lib/ime";
 import { parseHoursInput } from "../lib/format";
 import { dayLabel, todayJst, weekOfDate } from "../lib/jst";
 import { isMobileHash, mHref } from "../m/route";
+import { navigate } from "../motion/page";
+import { useV2 } from "../ui/context";
+import { DateField } from "../ui/ov/DateField";
+import { ActionBar, OvBtn, OvRow, OvRows } from "../ui/ov/parts";
 import { TaskSelect } from "./TaskSelect";
 import { toast } from "./Toast";
+import { diagIdOf, withDiag } from "../diag/report";
 
 const GENERIC_SAVE_FAILURE = "保存失败";
 const FUTURE_DATE_MESSAGE = "日期不能晚于明天，请检查是不是打错了";
@@ -35,10 +41,10 @@ export interface NoteFormProps {
   onClose: () => void;
 }
 
-/** The compact, inline "补记" (manual note) creation form — task 8. Always rendered inline (never
- *  a modal): once inside a DayGroup, prefilled with that day's date; once at the top of
- *  TimelinePage, prefilled with today. */
+/** The "补记" (manual note) creation form — task 8; the content of the dock's 补记 panel (ui/NotePanel), on the
+ *  B grammar: one ruled row per field (日期 / 内容 / 用时 / 案件) and an action bar of 取消 / 添加. */
 export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: NoteFormProps) {
+  const { lang } = useV2();
   const createNote = useCreateNote();
   const [date, setDate] = useState(initialDate);
   const [text, setText] = useState("");
@@ -46,6 +52,8 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
   const [taskId, setTaskId] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
+  // the date field shows a date: while it shows a partial / invalid / empty text, `date` is only the last parsed one
+  const [dateOk, setDateOk] = useState(true);
   const [hoursError, setHoursError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const composingRef = useRef(false);
@@ -72,7 +80,9 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
     // dialog's Escape is scoped to closing ONLY that dialog — never cascade it into discarding
     // this whole form's typed date/text/hours. Belt-and-suspenders alongside TaskForm.tsx's own
     // stopPropagation: this holds even if some future sub-dialog forgets to call it.
-    if ((e.target as HTMLElement | null)?.closest('[role="dialog"]')) return;
+    // Only a dialog nested in this form counts: the 补记 panel this form sits in is a dialog too (it contains us).
+    const dlg = (e.target as HTMLElement | null)?.closest('[role="dialog"]');
+    if (dlg && !dlg.contains(e.currentTarget)) return;
     e.preventDefault();
     // Final review B-C2 (generalized): this Esc is consumed here (closing the form) — it must not
     // also reach any ancestor Esc handler this form happens to be nested inside.
@@ -97,7 +107,10 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
     // browser and the server), anything further ahead almost certainly means a mistyped date.
     const todayMs = toUtcMs(todayJst());
     const dateMs = toUtcMs(date);
-    if (!Number.isFinite(dateMs) || (dateMs - todayMs) / DAY_MS > 1) {
+    if (!dateOk) {
+      setDateError(t(lang, "df.bad"));
+      hasError = true;
+    } else if (!Number.isFinite(dateMs) || (dateMs - todayMs) / DAY_MS > 1) {
       setDateError(FUTURE_DATE_MESSAGE);
       hasError = true;
     }
@@ -117,7 +130,7 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
 
     setSubmitting(true);
     try {
-      // date is always sent, exactly as the <input type="date"> yields it ("YYYY-MM-DD") — never
+      // date is always sent, exactly as the DateField yields it ("YYYY-MM-DD") — never
       // routed through `new Date(...)`, which is how a note would land on the wrong day in
       // another time zone. minutes is OMITTED (not sent as undefined-via-key) when the duration
       // box was left empty; 0 is a real value and is sent as-is. task_id is null, never "".
@@ -135,7 +148,7 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
           label: "前往",
           onClick: () => {
             // the phone shell's timeline takes the day itself; the desktop one, its week
-            window.location.hash = isMobileHash(window.location.hash) ? mHref("tl", date) : `#/v2/timeline/${weekOfDate(date)}`;
+            navigate(isMobileHash(window.location.hash) ? mHref("tl", date) : `#/v2/timeline/${weekOfDate(date)}`);
           },
         });
       } else if (directoryFilterActive) {
@@ -145,102 +158,82 @@ export function NoteForm({ initialDate, week, directoryFilterActive, onClose }: 
       if (err instanceof ValidationError) {
         setTextError(err.issues[0]?.message ?? GENERIC_SAVE_FAILURE);
       } else {
-        toast.error(GENERIC_SAVE_FAILURE);
+        toast.error(withDiag(GENERIC_SAVE_FAILURE, diagIdOf(err)));
       }
     } finally {
       setSubmitting(false);
     }
   }
 
+  const L = { date: t(lang, "nf.date"), text: t(lang, "nf.text"), hours: t(lang, "nf.hours"), task: t(lang, "nf.task") };
+  const err = (m: string | null) => m && <span role="alert" className="err">{m}</span>;
   return (
-    // A plain <div>, not a <form>: TaskSelect's "＋新建案件…" dialog (TaskForm.tsx) is itself a
-    // <form>, and this component is used inside a day's session list — nesting a <form> inside a
-    // <form> is invalid HTML and React warns on it. Enter-to-submit is already hand-rolled on the
-    // text field (IME-safe, see handleTextKeyDown) and the submit button below has its own
-    // onClick, so no native form-submission semantics were actually relied upon.
-    <div role="group" className="note-form" aria-label="补记" onKeyDown={handleContainerKeyDown}>
-      <div className="note-form__field">
-        <label htmlFor="note-form-date" className="note-form__label">
-          日期
-        </label>
-        <input
-          id="note-form-date"
-          type="date"
-          aria-label="日期"
-          className={`note-form__date${dateError ? " is-error" : ""}`}
-          value={date}
-          disabled={submitting}
-          onChange={(e) => setDate(e.target.value)}
-          onKeyDown={handleEnterKeyDown}
-        />
-      </div>
-
-      <div className="note-form__field note-form__field--text">
-        <input
-          ref={textInputRef}
-          type="text"
-          aria-label="内容"
-          placeholder="补记内容"
-          autoFocus
-          className={`note-form__text${textError ? " is-error" : ""}`}
-          value={text}
-          disabled={submitting}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleEnterKeyDown}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
-        />
-      </div>
-
-      <div className="note-form__field">
-        <input
-          type="text"
-          aria-label="用时"
-          placeholder="用时（小时，可留空）"
-          className={`note-form__hours${hoursError ? " is-error" : ""}`}
-          value={hoursText}
-          disabled={submitting}
-          onChange={(e) => setHoursText(e.target.value)}
-          onKeyDown={handleEnterKeyDown}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
-        />
-      </div>
-
-      <TaskSelect value={taskId} onChange={setTaskId} disabled={submitting} />
-
-      <div className="note-form__actions">
-        <button type="button" onClick={() => void submit()} disabled={submitting}>
-          添加
-        </button>
-        <button type="button" onClick={onClose} disabled={submitting}>
-          取消
-        </button>
-      </div>
-
-      {textError && (
-        <span role="alert" className="note-form__error">
-          {textError}
-        </span>
-      )}
-      {dateError && (
-        <span role="alert" className="note-form__error">
-          {dateError}
-        </span>
-      )}
-      {hoursError && (
-        <span role="alert" className="note-form__error">
-          {hoursError}
-        </span>
-      )}
+    // A plain <div>, not a <form>: TaskSelect's "＋新建案件…" dialog (TaskForm.tsx) used to render inside this
+    // component (it is portalled now), and nesting a <form> inside a <form> is invalid HTML. Enter-to-submit is
+    // hand-rolled on the fields (IME-safe, see handleEnterKeyDown) and 添加 has its own onClick, so no native
+    // form-submission semantics are relied upon.
+    <div role="group" className="nf" aria-label={t(lang, "nav.note")} onKeyDown={handleContainerKeyDown}>
+      <OvRows>
+        <OvRow label={L.date}>
+          <DateField
+            label={L.date}
+            className={`num${dateError ? " is-error" : ""}`}
+            value={date || null}
+            disabled={submitting}
+            onChange={(v) => setDate(v ?? "")}
+            onKeyDown={handleEnterKeyDown}
+            onValid={setDateOk}
+          />
+          {err(dateError)}
+        </OvRow>
+        <OvRow label={L.text}>
+          <input
+            ref={textInputRef}
+            type="text"
+            aria-label={L.text}
+            placeholder={t(lang, "nf.textPh")}
+            autoFocus
+            className={`nf-text${textError ? " is-error" : ""}`}
+            value={text}
+            disabled={submitting}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={handleEnterKeyDown}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
+          />
+          {err(textError)}
+        </OvRow>
+        <OvRow label={L.hours}>
+          <input
+            type="text"
+            aria-label={L.hours}
+            placeholder={t(lang, "nf.hoursPh")}
+            className={`num${hoursError ? " is-error" : ""}`}
+            value={hoursText}
+            disabled={submitting}
+            onChange={(e) => setHoursText(e.target.value)}
+            onKeyDown={handleEnterKeyDown}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
+          />
+          {err(hoursError)}
+        </OvRow>
+        <OvRow label={L.task}>
+          <TaskSelect value={taskId} onChange={setTaskId} disabled={submitting} />
+        </OvRow>
+      </OvRows>
+      <ActionBar>
+        <OvBtn disabled={submitting} onClick={onClose}>{t(lang, "ov.cancel")}</OvBtn>
+        <OvBtn kind="primary" disabled={submitting} onClick={() => void submit()}>{t(lang, "nf.add")}</OvBtn>
+      </ActionBar>
     </div>
   );
 }

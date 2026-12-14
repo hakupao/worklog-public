@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as LedMod from "../src/ui/Led";
 import { costOf } from "../src/pages/now/cost";
 import { CostPanel } from "../src/pages/now/CostPanel";
 import { InfoPanel } from "../src/pages/now/InfoPanel";
@@ -32,13 +33,13 @@ describe("InfoPanel", () => {
     expect(sec.querySelector(".v2-sr")!.textContent).toBe("上一个工作日（10/1）还有 2 个会话没归到案件，週報会少记 47 分钟");
     expect(sec.querySelector("a.key.pri")!.getAttribute("aria-label")).toBe("关联 · 需要你处理 1 件 · 【延误】关联 10/1 的 2 个会话（47 分钟）");
     fireEvent.pointerMove(sec, { clientX: 10, clientY: 10 });
-    await waitFor(() => expect(document.body.querySelector(".tip.on")!.textContent).toContain("上一个工作日（10/1）还有 2 个会话没归到案件，週報会少记 47 分钟"));
+    await waitFor(() => expect(document.body.querySelector(".ov-tip-host.on")!.textContent).toContain("上一个工作日（10/1）还有 2 个会话没归到案件，週報会少记 47 分钟"));
     fireEvent.pointerLeave(sec);
-    await waitFor(() => expect(document.body.querySelector(".tip.on")).toBeNull());
+    await waitFor(() => expect(document.body.querySelector(".ov-tip-host.on")).toBeNull());
     fireEvent.focus(sec.querySelector("a.key.pri")!);   // keyboard: focusing the key opens the same tip
-    await waitFor(() => expect(document.body.querySelector(".tip.on")!.textContent).toContain("週報会少记 47 分钟"));
+    await waitFor(() => expect(document.body.querySelector(".ov-tip-host.on")!.textContent).toContain("週報会少记 47 分钟"));
     fireEvent.blur(sec.querySelector("a.key.pri")!);
-    await waitFor(() => expect(document.body.querySelector(".tip.on")).toBeNull());
+    await waitFor(() => expect(document.body.querySelector(".ov-tip-host.on")).toBeNull());
   });
   it("an alert in 里: the first alert leads the row (no title, no count), both move to the tip", async () => {
     act(() => applyWorld("ura"));
@@ -53,12 +54,22 @@ describe("InfoPanel", () => {
     expect(sec.querySelector(".v2-sr")!.textContent).toBe("运行情报 · 需要你处理 1 件 · 上一个工作日（10/1）还有 2 个会话没归到案件，週報会少记 47 分钟");
     fireEvent.pointerMove(sec, { clientX: 10, clientY: 10 });
     await waitFor(() => {
-      const tip = document.body.querySelector(".tip.on")!;
+      const tip = document.body.querySelector(".ov-tip-host.on")!;
       expect(tip.textContent).toContain("运行情报 · 需要你处理 1 件");
       expect(tip.textContent).toContain("週報会少记 47 分钟");
     });
     act(() => applyWorld("omote"));   // a world switch under a still mouse drops the old tip
-    await waitFor(() => expect(document.body.querySelector(".tip.on")).toBeNull());
+    await waitFor(() => expect(document.body.querySelector(".ov-tip-host.on")).toBeNull());
+  });
+  it("an alert naming a subject (data) is a data board: it switches in the language data wave (§6); without one, ui", async () => {
+    const { snap, pred } = at("morning");
+    const led = vi.spyOn(LedMod, "Led");
+    const alertProps = () => led.mock.calls.map(([p]) => p).filter((p) => Array.isArray(p.text) && p.text.some((x) => x.kind === "alert")).at(-1)!;
+    const r = render(<V2TestProvider><InfoPanel pred={{ ...pred, alerts: [{ ...pred.alerts[0], subject: "ORION-B" }] }} snap={snap} /></V2TestProvider>);
+    expect(alertProps().ui).toBe(false);
+    r.unmount();
+    render(<V2TestProvider><InfoPanel pred={{ ...pred, alerts: [{ ...pred.alerts[0], subject: undefined }] }} snap={snap} /></V2TestProvider>);
+    expect(alertProps().ui).toBe(true);
   });
   it("no alert: the normal line with the collection time on the heading row, no red, no action", async () => {
     const { snap, pred } = at("day");

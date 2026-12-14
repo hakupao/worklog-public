@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { Dashboard } from "../../api/types";
 import { hours } from "../../lib/format";
 import { useCanvas } from "../../chart/useCanvas";
@@ -12,11 +12,12 @@ import { Led } from "../../ui/Led";
 import { C } from "../../ui/palette";
 import { useTip } from "../../ui/TipHost";
 import { useWorld } from "../../world/store";
-import { dailyAt, drawDailyOmote, drawDailyUra, type DailyGeom, type Day } from "./daily";
+import { dailyAt, drawDailyOmote, drawDailyUra, type DailyGeom, type DailyScale, type Day } from "./daily";
 import { drawHeatOmote, drawHeatUra, heatAt, type HeatGeom } from "./heat";
 import { ListBar } from "./ListBar";
 import { None, Sub } from "./parts";
 import { rhythmOf } from "./sections";
+import { TipK } from "../../ui/Tip";
 
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
 const dow = (lang: Lang, i: number) => t(lang, `tl.dow.${i}` as StrKey);       // i: 1 = Monday … 7 = Sunday
@@ -89,23 +90,28 @@ export function RhythmCol({ d }: { d: Dashboard }) {
   );
 }
 
-/** A day's tip: the date and weekday, its hours, and the overlap note when it is over 24h. */
-function DailyChart({ days }: { days: Day[] }) {
+/** The daily bars. Without `scale` they are 每日工时: a day's tip is the date and weekday, its hours, and the overlap note
+ *  when it is over 24h. With one (AiCol's 每日费用) the bars are in its unit and `tip` / `sr` say what a day is;
+ *  `tipSig` is what else the tip shows (a change clears an open tip, as a bar's own change does). */
+export function DailyChart({ days, scale, tip, sr, tipSig = "" }: {
+  days: Day[]; scale?: DailyScale; tip?: (i: number) => ReactNode; sr?: (d: Day) => string; tipSig?: string;
+}) {
   const { lang } = useV2(), world = useWorld(), setTip = useTip(), tick = useFontTick(lang);
   const geom = useRef<DailyGeom | null>(null);
   const sig = days.map((x) => `${x.date}:${x.minutes}`).join(",");
+  const ssig = scale ? `${scale.max}|${scale.refs.map((r) => `${r.at}:${r.label}`).join(",")}` : "";
   const ref = useCanvas((x, w, h, offX, offY) => {
-    geom.current = world === "omote" ? drawDailyOmote(x, days, { w, h }, bodyFont) : drawDailyUra(x, days, { w, h, offX, offY }, glyphOf(lang));
-  }, [sig, world, lang, tick]);
-  useEffect(() => { setTip(null); }, [sig, setTip]);
+    geom.current = world === "omote" ? drawDailyOmote(x, days, { w, h }, bodyFont, scale) : drawDailyUra(x, days, { w, h, offX, offY }, glyphOf(lang), undefined, scale);
+  }, [sig, ssig, world, lang, tick], undefined, { dataDeps: [sig] });
+  useEffect(() => { setTip(null); }, [sig, tipSig, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const g = geom.current, i = g ? dailyAt(g, e.clientX - e.currentTarget.getBoundingClientRect().left) : null;
     if (i === null) { setTip(null); return; }
     const day = days[i];
-    setTip({ x: e.clientX, y: e.clientY, body: (
+    setTip({ x: e.clientX, y: e.clientY, body: tip ? tip(i) : (
       <>
         <div className="h">{t(lang, "tl.d.title", { d: day.date, w: dow(lang, weekdayOfDate(day.date)) })}</div>
-        <div className="m">{hours(day.minutes)}</div>
+        <TipK>{hours(day.minutes)}</TipK>
         {day.minutes > 1440 && <div className="s">{t(lang, "st.r.overlap")}</div>}
       </>
     ) });
@@ -114,7 +120,7 @@ function DailyChart({ days }: { days: Day[] }) {
   return (
     <>
       <canvas ref={ref} className="st-daily" aria-hidden="true" onPointerMove={move} onPointerLeave={() => setTip(null)} />
-      {busy.length > 0 && <span className="v2-sr">{busy.map((x) => `${x.date} ${hours(x.minutes)}`).join("; ")}</span>}
+      {busy.length > 0 && <span className="v2-sr">{busy.map((x) => sr ? sr(x) : `${x.date} ${hours(x.minutes)}`).join("; ")}</span>}
     </>
   );
 }
@@ -123,12 +129,12 @@ function DailyChart({ days }: { days: Day[] }) {
 function HeatChart({ grid }: { grid: number[][] }) {
   const { lang } = useV2(), world = useWorld(), setTip = useTip(), tick = useFontTick(lang);
   const geom = useRef<HeatGeom | null>(null);
-  const labels = [1, 2, 3, 4, 5, 6, 7].map((i) => dow(lang, i));
+  const labels = [7, 1, 2, 3, 4, 5, 6].map((i) => dow(lang, i));   // the grid's rows, Sunday first (rhythmOf)
   const sig = grid.map((row) => row.join(",")).join(";");
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawHeatOmote(x, grid, labels, { w, h }, bodyFont)
       : drawHeatUra(x, grid, labels, { w, h, offX, offY }, glyphOf(lang), lang === "en" ? 8 : 10);
-  }, [sig, world, lang, tick]);
+  }, [sig, world, lang, tick], undefined, { dataDeps: [sig] });
   useEffect(() => { setTip(null); }, [sig, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, at = g ? heatAt(g, e.clientX - r.left, e.clientY - r.top) : null;
@@ -137,7 +143,7 @@ function HeatChart({ grid }: { grid: number[][] }) {
     setTip({ x: e.clientX, y: e.clientY, body: (
       <>
         <div className="h">{t(lang, "st.r.hour", { d: labels[dd], h: hh })}</div>
-        <div className="m">{t(lang, "st.r.min", { n: grid[dd][hh] })}</div>
+        <TipK>{t(lang, "st.r.min", { n: grid[dd][hh] })}</TipK>
       </>
     ) });
   };

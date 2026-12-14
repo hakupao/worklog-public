@@ -13,6 +13,6 @@ export function DayStrip({ vals, max, color, opt, height = 36 }: {
   const ref = useCanvas((x, w, h, offX, offY) => {
     if (world === "omote") drawStripOmote(x, vals, max, color, { w, h }, opt);
     else drawStripUra(x, vals, max, color, { w, h, offX, offY }, opt);
-  }, [sig, max, color, world, opt?.colW, opt?.gap, opt?.rows]);
+  }, [sig, max, color, world, opt?.colW, opt?.gap, opt?.rows], undefined, { enter: true, dataDeps: [sig, max] });
   return <canvas ref={ref} className="strip" aria-hidden="true" style={{ width: `${stripWidth(vals.length, opt) + 3}px`, height: `${height}px` }} />;
 }

@@ -67,27 +67,27 @@ describe("stream — 案件时间流", () => {
     await waitFor(() => expect(cv.calls(el).some((c) => c.op === "fill" && typeof c.args[0] === "object" && c.args[0] !== null)).toBe(true));   // B3b: in-band silhouettes once the glyph chunk is in
     const n = cv.draws(el);
     // 表: columns 12…588px over 5 weeks; W39 (index 3) centred at 12 + 3.5 / 5 · 576; centre line at 156px — T1's band
-    // (order "", T1, T3, T2: −225…−105, −105…30, 30…30, 30…225 minutes)
-    fireEvent.pointerMove(el, { clientX: 100 + 12 + (3.5 / 5) * 576, clientY: 50 + 156 });
+    // (X on Sunday 9/20 puts every task in W39: order T3, T2, T1, "": −255…−195, −195…0, 0…135, 135…255 minutes)
+    fireEvent.pointerMove(el, { clientX: 100 + 12 + (3.5 / 5) * 576, clientY: 50 + 156 + 6 });
     expect(getHoverTask()).toBe("T1");
     expect(tip().querySelector(".h")!.textContent).toBe("T1案件 一");
     expect(tip().querySelector(".h .tbadge[data-task=\"T1\"]")!.getAttribute("style")).toContain("height: 16px");
     expect(tip().querySelector(".h .tcode")!.textContent).toBe("T1");
     expect(tip().querySelector(".h .code")).toBeNull();
-    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/21–9/27 · 墙钟 2.3h");
+    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/20–9/26 · 墙钟 2.3h");
     expect(tip().querySelector(".s")!.textContent).toBe("区间合计 2.3h");
     expect(cv.draws(el)).toBe(n + 1);
-    expect(cv.calls(el).filter((c) => c.op === "fill" && typeof c.args[0] !== "object").map((c) => c.alpha)).toEqual([0.88 * 0.3, 0.88, 0.88 * 0.3, 0.88 * 0.3]);
+    expect(cv.calls(el).filter((c) => c.op === "fill" && typeof c.args[0] !== "object").map((c) => c.alpha)).toEqual([0.88 * 0.3, 0.88 * 0.3, 0.88, 0.88 * 0.3]);
     fireEvent.pointerMove(el, { clientX: 100 + 12 + (4.5 / 5) * 576, clientY: 50 + 156 + 6 });   // W40: nothing
     expect(getHoverTask()).toBeNull();
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.pointerMove(el, { clientX: 100 + 12 + (0.5 / 5) * 576 + 40, clientY: 50 + 156 });
     expect(screen.queryByRole("tooltip")).toBeNull();
-    fireEvent.pointerMove(el, { clientX: 100 + 12 + (3.5 / 5) * 576, clientY: 50 + 156 - 165 * (300 / 450) });   // the unlinked band (−225…−105)
+    fireEvent.pointerMove(el, { clientX: 100 + 12 + (3.5 / 5) * 576, clientY: 50 + 156 + 165 * (195 / 255) });   // the unlinked band (135…255)
     expect(getHoverTask()).toBeNull();
     expect(tip().querySelector(".h")!.textContent).toBe("未关联");
     expect(tip().querySelector(".h .tbadge")).toBeNull();
-    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/21–9/27 · 墙钟 2h");
+    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/20–9/26 · 墙钟 2h");
     fireEvent.pointerLeave(el);
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
@@ -101,7 +101,7 @@ describe("stream — 案件时间流", () => {
     const el = await waitFor(() => sec.querySelector<HTMLCanvasElement>("canvas.sv-stream")!);
     await waitFor(() => expect(cv.draws(el)).toBeGreaterThan(0));
     fireEvent.pointerMove(el, { clientX: 100 + 300, clientY: 50 + 156 + 20 });                   // order T2, T1, "": T1 at −30…105
-    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/21–9/27（区间截断） · 墙钟 2.3h");
+    expect(tip().querySelector(".m")!.textContent).toBe("W39 · 9/20–9/26（区间截断） · 墙钟 2.3h");
     fireEvent.pointerLeave(el);
     const n = cv.draws(el);
     act(() => { setHoverTask("T2"); });
@@ -234,14 +234,15 @@ describe("fingerprint — 节律指纹", () => {
     page();
     const sec = await viewOf("节律指纹");
     await waitFor(() => expect(sec.querySelector("canvas.sv-fpr")).not.toBeNull());
-    expect(ink(sec.querySelector(".sv-h")!)).toContain("|最常 周一 00:00");
-    expect(sec.querySelector(".v2-sr")!.textContent).toBe("最常工作的时段 周一 00:00（平均每天 15 分钟）；最忙的小时 00:00，合计 1h；最忙的星期 周一，平均 1.5h / 天");
-    await waitFor(() => expect(ink(sec.querySelector(".side")!)).toContain("周一|1.5h / 天|周二|0.4h / 天|周三|0h / 天"));
-    expect(ink(sec.querySelector(".side")!)).toContain("周日|0.3h / 天|各小时合计 0 → 23");
+    // Sunday 20:00 and Monday 00:00 tie at 15 min a day; rows run Sunday first, so the first highest is Sunday's
+    expect(ink(sec.querySelector(".sv-h")!)).toContain("|最常 周日 20:00");
+    expect(sec.querySelector(".v2-sr")!.textContent).toBe("最常工作的时段 周日 20:00（平均每天 15 分钟）；最忙的小时 00:00，合计 1h；最忙的星期 周一，平均 1.5h / 天");
+    await waitFor(() => expect(ink(sec.querySelector(".side")!)).toContain("周日|0.3h / 天|周一|1.5h / 天|周二|0.4h / 天|周三|0h / 天"));
+    expect(ink(sec.querySelector(".side")!)).toContain("周六|0h / 天|各小时合计 0 → 23");
     for (const c of sec.querySelectorAll("canvas.sv-fpr, canvas.sv-fph")) expect(c.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("表: a cell's tip — the weekday ring (Monday inside) and the clock hour, average per day, total and days; the hour strip's tip", async () => {
+  it("表: a cell's tip — the weekday ring (Sunday inside) and the clock hour, average per day, total and days; the hour strip's tip", async () => {
     applyWorld("omote");
     const cv = canvases({ "sv-fpr": [600, 588], "sv-fph": [240, 54] });
     serve();
@@ -252,11 +253,11 @@ describe("fingerprint — 节律指纹", () => {
     // 表 rings: centre (300, 294), R = 588 / 3 / 2 − 12 = 86 dots, R0 = .3R, ring width (R − R0) / 7; 3px a dot
     const R = 86, R0 = R * 0.3, w = (R - R0) / 7;
     const cell = (wd: number, h: number) => { const a = angOf(h + 0.5), r = (R0 + (wd + 0.5) * w) * 3; return { clientX: 100 + 300 + Math.sin(a) * r, clientY: 50 + 294 - Math.cos(a) * r }; };
-    fireEvent.pointerMove(el, cell(0, 9));
+    fireEvent.pointerMove(el, cell(1, 9));
     expect(tip().querySelector(".h")!.textContent).toBe("周一 09:00–10:00");
     expect(tip().querySelector(".m")!.textContent).toBe("平均 15 分钟 / 天");
     expect(tip().querySelector(".s")!.textContent).toBe("合计 1h（4 天）");
-    fireEvent.pointerMove(el, cell(6, 20));
+    fireEvent.pointerMove(el, cell(0, 20));
     expect(tip().querySelector(".h")!.textContent).toBe("周日 20:00–21:00");
     fireEvent.pointerMove(el, { clientX: 100 + 300, clientY: 50 + 294 });
     expect(screen.queryByRole("tooltip")).toBeNull();

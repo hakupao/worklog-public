@@ -2,6 +2,7 @@ import { useIsMutating } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { Note, Session } from "../api/types";
 import { currentWeek, shiftWeek } from "../lib/jst";
+import { swapIntent } from "../motion/intent";
 import { dirName } from "../lib/format";
 import { fmtMoney } from "../i18n/format";
 import { t } from "../i18n/t";
@@ -18,6 +19,8 @@ import { SessionDrawer } from "./timeline/SessionDrawer";
 import { useTl, type TlState } from "./timeline/state";
 import { useTimelineData, type TimelineData } from "./timeline/useTimelineData";
 import { WeekChart } from "./timeline/WeekChart";
+import { diagIdOf, withDiag } from "../diag/report";
+import { Updating } from "../ui/Updating";
 
 /** 时间线 (spec §3.1): the week as five day bands, the chosen day's sessions and notes, and 未关联 as a
  *  filter of the same page (?unlinked=1) instead of a page of its own. */
@@ -68,12 +71,12 @@ export function TimelinePage() {
         <TopLine st={st} data={data} set={set} go={go} />
         {!L
           ? <section className="tl-wait">
-              <Led ui tier={2} fit text={t(lang, data.error ? "now.error" : "now.loading")} />
+              <Led ui tier={2} fit text={withDiag(t(lang, data.error ? "now.error" : "now.loading"), diagIdOf(data.error))} />
               {data.error !== null && <button type="button" className="key dim" onClick={data.refetch}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>}
             </section>
           : <>
               <WeekChart L={L} sel={day} onlyUnlinked={st.unlinked} tasks={data.tasks}
-                onSelect={(d) => set({ day: d, unlinked: false })}
+                onSelect={(d) => { swapIntent(0).arm(); set({ day: d, unlinked: false }); }}
                 onOpen={(id, d) => set({ open: { kind: "s", id }, ...(st.unlinked ? {} : { day: d }) })} />
               <DayList L={L} st={st} day={day} data={data} set={set} />
             </>}
@@ -88,15 +91,18 @@ export function TimelinePage() {
   );
 }
 
-/** "9/28–10/2 · 第 40 周": Monday to the last band shown (Friday, or the weekend when it has work). Any list of
- *  shown days will do (the 週報 page passes its columns). */
+/** "9/28–10/2 · 第 40 周": the first band shown to the last (the timeline shows Mon..Fri, plus Sunday or
+ *  Saturday when they have work; the 週報 page passes its Sat→Fri columns). Any list of shown days will do. */
 export function weekText(lang: Parameters<typeof t>[0], L: { bands: readonly { date: string }[] } | null, week: string): string {
   const n = Number(week.slice(6));
   if (!L || L.bands.length === 0) return t(lang, "tl.weekN", { n });
   return t(lang, "tl.week", { a: mdOf(L.bands[0].date), b: mdOf(L.bands[L.bands.length - 1].date), n });
 }
 
-function TopLine({ st, data, set, go }: { st: TlState; data: TimelineData; set: ReturnType<typeof useTl>[1]; go: (w: string) => void }) {
+function TopLine({ st, data, set, go: goWeek }: { st: TlState; data: TimelineData; set: ReturnType<typeof useTl>[1]; go: (w: string) => void }) {
+  // a swap intent (§8) before the address changes: ‹ › and 本周 carry their direction (week strings sort in time
+  // order) and fetch the week, so settle arms on that; the filters below fetch nothing, except 已隐藏 (another query)
+  const go = (w: string) => { swapIntent(Math.sign(w.localeCompare(st.week)) as -1 | 0 | 1); goWeek(w); };
   const { lang } = useV2();
   const L = data.layout, here = currentWeek();
   const nUn = data.unlinked?.length ?? 0, nHid = L?.hidden ?? 0, unFailed = data.unlinkedError !== null;
@@ -114,21 +120,21 @@ function TopLine({ st, data, set, go }: { st: TlState; data: TimelineData; set: 
         {L && <Led ui tier={1} fit text={sum} />}
         {L && <Mod id="timeline.cost"><Led ui tier={2} fit text={`${fmtMoney(L.cost, lang)}${L.costPartial ? "*" : ""}`} /></Mod>}
         {L && (st.unlinked || st.dir) && <Led ui tier={3} fit text={t(lang, "tl.sumAll")} />}
-        {data.fetching && <span role="status"><Led ui tier={3} fit text={t(lang, "tl.updating")} /></span>}
+        <Updating on={data.fetching} />
         <span className="grow" />
         {st.dir && (
-          <button type="button" className="key on" title={st.dir} aria-label={t(lang, "tl.dir.clear", { d: st.dir })} onClick={() => set({ dir: null })}>
+          <button type="button" className="key on" title={st.dir} aria-label={t(lang, "tl.dir.clear", { d: st.dir })} onClick={() => { swapIntent(0).arm(); set({ dir: null }); }}>
             <Led ui tier={1} fit text={[{ t: t(lang, "tl.dir") }, { t: dirName(st.dir), glyph: "ja" }, { t: " ×" }]} />
           </button>
         )}
         {(nUn > 0 || st.unlinked || unFailed) && (
-          <button type="button" className={`key warn${st.unlinked ? " on" : ""}`} aria-pressed={st.unlinked} onClick={() => set({ unlinked: !st.unlinked })}>
+          <button type="button" className={`key warn${st.unlinked ? " on" : ""}`} aria-pressed={st.unlinked} onClick={() => { swapIntent(0).arm(); set({ unlinked: !st.unlinked }); }}>
             {nUn > 0 && <span className="lamp red" />}
             <Led ui tier={1} fit text={unFailed ? t(lang, "tl.unlinkedUnknown") : t(lang, "tl.unlinkedN", { n: nUn })} />
           </button>
         )}
         {(nHid > 0 || st.hidden) && (
-          <button type="button" className={`key dim${st.hidden ? " on" : ""}`} aria-pressed={st.hidden} onClick={() => set({ hidden: !st.hidden })}>
+          <button type="button" className={`key dim${st.hidden ? " on" : ""}`} aria-pressed={st.hidden} onClick={() => { swapIntent(0); set({ hidden: !st.hidden }); }}>
             <Led ui tier={2} fit text={t(lang, "tl.hiddenN", { n: nHid })} />
           </button>
         )}

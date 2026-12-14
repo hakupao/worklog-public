@@ -1,17 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, UnauthorizedError, api } from "../api/client";
+import { ownRefetch } from "../api/dataChange";
 import { keys } from "../api/queries";
 import type { Grid, SheetKey } from "../api/types";
 import { subscribeHash } from "../lib/hash";
 import { isComposingEvent } from "../lib/ime";
 import { jstDateOf, reportWeekDates, reportWeekOf, shiftWeek, todayJst } from "../lib/jst";
+import { swapIntent } from "../motion/intent";
+import { SETTLE } from "../motion/tokens";
 import { fmtHm } from "../i18n/format";
 import { STRINGS, type StrKey } from "../i18n/strings";
 import { t } from "../i18n/t";
 import { LANGS, type Lang } from "../prefs/types";
 import { useV2 } from "../ui/context";
 import { Led } from "../ui/Led";
+import { Lit, OvBtn } from "../ui/ov/parts";
 import { Drawer } from "../ui/Drawer";
 import { Mod } from "../ui/Mod";
 import { C } from "../ui/palette";
@@ -26,12 +30,15 @@ import { HoursView } from "./report/HoursView";
 import { matrixOf } from "./report/matrix";
 import { downloadPdf } from "./report/pdf";
 import { RangeXlsx, useRangeBounds } from "./report/RangeXlsx";
+import { CmpAsk } from "./report/compose/CmpAsk";
 import { cellParam, composeHref, isComposeHash, useRp, type Rp, type RpCell } from "./report/state";
 import { SummaryView } from "./report/SummaryView";
 import { useReportData, type ReportData } from "./report/useReportData";
 import { TasksView } from "./report/TasksView";
 import { useReportWrite } from "./report/write";
 import { weekText } from "./TimelinePage";
+import { diagIdOf, withDiag } from "../diag/report";
+import { Updating } from "../ui/Updating";
 
 /** After a click on 下载, the download list is re-read when the window gets focus back or after this long, whichever
  *  comes first (a download that goes to the browser's download bar never takes the focus away). The server records
@@ -131,7 +138,7 @@ function useDownloadRefresh(week: string): () => void {
   return useCallback(() => {
     armed.current?.();
     const stop = () => { clearTimeout(id); window.removeEventListener("focus", fire); armed.current = null; };
-    const fire = () => { stop(); void qc.invalidateQueries({ queryKey: keys.reportDownloads(week) }); };
+    const fire = () => { stop(); void ownRefetch(() => qc.invalidateQueries({ queryKey: keys.reportDownloads(week) })); };
     const id = window.setTimeout(fire, DL_REFRESH_MS);
     window.addEventListener("focus", fire);
     armed.current = stop;
@@ -141,7 +148,9 @@ function useDownloadRefresh(week: string): () => void {
 /** ◀ week ▶ (+ 本周) | 更新中… ··· 上次下载 · 导出语言 · ↓ PDF · ↓ xlsx (its range panel below the line) */
 function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolean }) {
   const { lang } = useV2();
-  const { st, go } = rp;
+  const { st } = rp;
+  // a swap intent (§8): ‹ › and 本周 carry their direction (week strings sort in time order) and fetch the week
+  const go = (w: string) => { swapIntent(Math.sign(w.localeCompare(st.week)) as -1 | 0 | 1); rp.go(w); };
   // the report week, Saturday → Friday: the preview's own range when it is this week's, else computed
   const pr = data.preview?.range?.dates;
   const range = ready && Array.isArray(pr) ? pr : reportWeekDates(st.week);
@@ -161,6 +170,7 @@ function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolea
   // as the composer's own ↓ PDF does. Asked for this week and export language; another week or language drops it.
   const [ask, setAsk] = useState(false);
   useEffect(() => setAsk(false), [at, dlLang]);
+  const pdfKey = useRef<HTMLButtonElement>(null);
   // ↓ xlsx's range panel: open only while the key is enabled (a week switch that disables it closes it)
   const [rx, setRx] = useState(false);
   const bounds = useRangeBounds(ready);
@@ -174,7 +184,7 @@ function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolea
     setPdf({ busy: true, msg: null });
     const r = await downloadPdf(started, dlLang);
     const same = atRef.current === started;
-    setPdf({ busy: false, msg: !same || r.ok ? null : r.busy ? (r.busy > 60 ? t(lang, "rp.dl.quota") : t(lang, "rp.dl.wait", { s: r.busy })) : t(lang, "rp.dl.fail") });
+    setPdf({ busy: false, msg: !same || r.ok ? null : withDiag(r.busy ? (r.busy > 60 ? t(lang, "rp.dl.quota") : t(lang, "rp.dl.wait", { s: r.busy })) : t(lang, "rp.dl.fail"), r.diagId) });
     if (r.ok && same) onDownload();
   };
   const onPdf = async () => {
@@ -199,7 +209,7 @@ function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolea
         {!st.isThisWeek && <button type="button" className="key" onClick={() => go(reportWeekOf())}><Led ui tier={1} fit text={t(lang, "tl.thisWeek")} /></button>}
       </div>
       {/* only while the preview on screen is another week's — not on a background refresh */}
-      {data.stale && <span role="status"><Led ui tier={3} fit text={t(lang, "tl.updating")} /></span>}
+      <Updating on={data.stale} />
       <span className="grow" />
       {lastText && <Led ui tier={2} fit text={lastText} />}
       <div className="keys" role="group" aria-label={t(lang, "rp.dl.lang")}>
@@ -209,10 +219,10 @@ function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolea
           </button>
         ))}
       </div>
-      <a className="key dim cmp-open" href={composeHref(st.week)}><Led ui tier={1} fit text={t(lang, "rp.cmp.open")} /></a>
+      <a className="key dim cmp-open" href={composeHref(st.week)} onClick={() => swapIntent(0, { capMs: SETTLE.compose })}><Led ui tier={1} fit text={t(lang, "rp.cmp.open")} /></a>
       {pdf.msg && <span role="status"><Led ui tier={2} fit color={C.WARM} text={pdf.msg} /></span>}
       {ready
-        ? <button type="button" className="key pri pdf" disabled={pdf.busy} aria-busy={pdf.busy} onClick={() => void onPdf()}>
+        ? <button ref={pdfKey} type="button" className="key pri pdf" disabled={pdf.busy} aria-busy={pdf.busy} onClick={() => void onPdf()}>
             <Led ui tier={1} fit text={t(lang, pdf.busy ? "rp.dl.busy" : "rp.dl.pdf")} />
           </button>
         : <button type="button" className="key pri pdf" disabled><Led ui tier={2} fit text={t(lang, "rp.dl.pdf")} /></button>}
@@ -225,14 +235,14 @@ function Controls({ rp, data, ready }: { rp: Rp; data: ReportData; ready: boolea
         <Led ui tier={ready ? 1 : 2} fit text={t(lang, "rp.dl.xlsx")} />
       </button>
     </div>
-    {rx && <RangeXlsx id={rxId} bounds={bounds} dlLang={dlLang} onDownload={onDownload} onClose={closeRx} keyRef={rxKey} />}
-    {ask && (
-      <div className="cmp-ask" role="alertdialog">
-        <span>{t(lang, "rp.cmp.staleDl")}</span>
-        <a className="key pri" href={composeHref(st.week)}><Led ui tier={1} fit text={t(lang, "rp.cmp.genFirst")} /></a>
-        <button type="button" className="key dim" disabled={pdf.busy} onClick={() => void download()}><Led ui tier={1} fit text={t(lang, "rp.cmp.dlAnyway")} /></button>
-      </div>
-    )}
+    {/* kept mounted: closing plays the panel's exit */}
+    <RangeXlsx open={rx} id={rxId} bounds={bounds} dlLang={dlLang} onDownload={onDownload} onClose={closeRx} keyRef={rxKey} />
+    {/* Esc / the scrim cancel the download; focus back on ↓ PDF (the async check moved it nowhere useful) */}
+    <CmpAsk open={ask} message={t(lang, "rp.cmp.staleDl")} onCancel={() => { setAsk(false); pdfKey.current?.focus(); }}
+      actions={<>
+        <a className="ov-btn p" href={composeHref(st.week)}><Lit text={t(lang, "rp.cmp.genFirst")} role="btn" /></a>
+        <OvBtn disabled={pdf.busy} onClick={() => void download()}>{t(lang, "rp.cmp.dlAnyway")}</OvBtn>
+      </>} />
     </>
   );
 }
@@ -258,7 +268,7 @@ function Tabs({ sheets, active, setSheet }: { sheets: Grid[]; active: SheetKey |
   return (
     <nav className="rp-tabs" aria-label={t(lang, "rp.sheets")}>
       {sheets.map((g) => (
-        <button key={g.key} type="button" aria-current={g.key === active ? "page" : undefined} onClick={() => setSheet(g.key)}>
+        <button key={g.key} type="button" aria-current={g.key === active ? "page" : undefined} onClick={() => { swapIntent(0).arm(); setSheet(g.key); }}>
           <Led ui tier={1} fit text={sheetName(lang, g)} />
         </button>
       ))}
@@ -284,7 +294,7 @@ function Failure({ err, retry, className }: { err: unknown; retry: () => void; c
   const unavailable = err instanceof ApiError && (err.status === 400 || err.status === 404);
   return (
     <section className={className} role="alert">
-      <Led ui tier={2} fit text={t(lang, unavailable ? "rp.unavailable" : "rp.failed")} />
+      <Led ui tier={2} fit text={withDiag(t(lang, unavailable ? "rp.unavailable" : "rp.failed"), diagIdOf(err))} />
       {!unavailable && <button type="button" className="key dim" onClick={retry}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>}
     </section>
   );

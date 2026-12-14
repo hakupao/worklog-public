@@ -73,6 +73,16 @@ describe("sankeyOption — lab e3", () => {
     expect(s.label.formatter({ name: "a:codex" })).toBe("Codex");
     expect(s.label.formatter({ name: "m:win11" })).toBe("win11");
   });
+  it("Antigravity: its own 里 node colour beside Claude Code's amber and Codex's blue; named in labels", () => {
+    const ag = { ...VIZ, sessions: VIZ.sessions.map((s) => (s.id === "C" ? { ...s, agent: "antigravity" as const } : s)) };
+    const pa = prepare(ag), fa = deriveSankey(pa, segments(pa));
+    const s = (sankeyOption("ura", fa, name) as any).series[0];
+    const colour = (n: string) => s.data.find((d: { name: string }) => d.name === n).itemStyle.color;
+    expect([colour("a:claude-code"), colour("a:codex"), colour("a:antigravity")]).toEqual(["#ffad3a", "#bfe6ff", "#c9b6ff"]);
+    expect(s.label.formatter({ name: "a:antigravity" })).toBe("Antigravity");
+    const om = (sankeyOption("omote", fa, name) as any).series[0];
+    expect(om.data.find((d: { name: string }) => d.name === "a:antigravity").itemStyle.color).toBe("#5b6573");
+  });
   it("表: ink nodes, task colours deepened, links at .3", () => {
     const s = (sankeyOption("omote", f, name) as any).series[0];
     expect(s.data[0].itemStyle.color).toBe("#0f1c2e");

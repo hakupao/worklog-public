@@ -1,4 +1,4 @@
-// 算力构成 (`compute`, lab s7; needs stats.cost): per Monday week a dot column of the tokens by kind — cache read,
+// 算力构成 (`compute`, lab s7; needs stats.cost): per Sunday-first week a dot column of the tokens by kind — cache read,
 // cache write, input, output from the bottom, 1 dot = `unit` tokens, the unit the smallest 1-2-5 step that fits the
 // busiest week — with the week's cost above and its cost per wall-clock hour below. A session's tokens and cost go
 // whole to the week of its first instant in the window (as the headlines). $/h divides by the week's WALL clock
@@ -10,7 +10,7 @@ import { bits } from "../../../led/bits";
 import { OMOTE_UNIT, PITCH } from "../../../led/lattice";
 import { C } from "../../../ui/palette";
 import { deriveCalendar, type CalWeek } from "./calendar";
-import { day5, weekMonday } from "./day";
+import { day5, weekStart } from "./day";
 import { lattice } from "./dayview";
 import { splitBy, unionMin, type DayAgg, type Prepared, type Seg } from "./wall";
 
@@ -76,12 +76,12 @@ function shares(segs: Seg[], prep: Prepared, keyOf: (s: StatsSession) => string)
 
 export function deriveCompute(prep: Prepared, segs: Seg[], days: readonly DayAgg[]): Compute {
   const cal = deriveCalendar(days).weeks;
-  const at = new Map(cal.map((w, i) => [w.mon, i]));
+  const at = new Map(cal.map((w, i) => [w.start, i]));
   const acc = cal.map(() => ({ kinds: zero(), tok: 0, cost: 0, partial: false, fam: new Map<string, number>() }));
   const kinds = zero(), fam = new Map<string, number>();
   let sub = 0;
   for (const s of prep.sessions) {
-    const w = acc[at.get(weekMonday(day5(s.t0)))!];
+    const w = acc[at.get(weekStart(day5(s.t0)))!];
     for (const [model, k] of Object.entries(s.tokens ?? {})) {
       for (const q of KINDS) { w.kinds[q] += k[q]; kinds[q] += k[q]; }
       const n = k.input + k.output + k.cache_read + k.cache_write;

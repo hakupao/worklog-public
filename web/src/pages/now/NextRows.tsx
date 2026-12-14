@@ -8,6 +8,7 @@ import { Led } from "../../ui/Led";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
 import { basisText, plain, suggestionSegs, taskCode, whenText } from "./format";
 import { useTip } from "../../ui/TipHost";
+import { TipK } from "../../ui/Tip";
 
 /** 下一步 (spec §7.1): the mode on the heading, the 依据 line, up to three ranked suggestions. */
 export function NextRows({ pred }: { pred: Prediction }) {
@@ -42,7 +43,7 @@ function NextRow({ s, first, basis }: { s: Suggestion; first: boolean; basis: st
     <>
       <div className="h"><span>{plain(segs)}</span></div>
       <div className="s">{why}</div>
-      <div className="m">{t(lang, "now.tip.rule", { id: s.rule })} · {basis}</div>
+      <TipK>{t(lang, "now.tip.rule", { id: s.rule })} · {basis}</TipK>
     </>
   );
   return (
@@ -50,7 +51,8 @@ function NextRow({ s, first, basis }: { s: Suggestion; first: boolean; basis: st
       onPointerMove={(e) => onTip({ x: e.clientX, y: e.clientY, body })} onPointerLeave={() => onTip(null)}>
       <Led ui tier={2} fit text={whenText(lang, s.when)} />
       {s.taskId ? <TaskBadge id={s.taskId} height={BADGE_H.row} /> : <Led tier={1} fit text={[{ t: taskCode(null), kind: "dim" }]} />}
-      <span className="nm"><Led ui tier={1} clip className="fill" task={k} text={segs} /></span>
+      {/* names the task / session it is about (data): switches once, in the language data wave (§6) */}
+      <span className="nm"><Led tier={1} clip className="fill" task={k} text={segs} /></span>
       <Led tier={2} fit className="mach" text={s.machine ? machineLabel(s.machine) : "--"} />
       <span className="end">
         <a className={`key${first ? " pri" : " dim"}`} href={s.href} aria-label={`${act} · ${plain(segs)}`}

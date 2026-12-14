@@ -12,7 +12,7 @@ const lits = (calls: Call[], col: string) => {
     .map(({ c, a }) => ({ x: a.args[0] as number, y: a.args[1] as number, alpha: c.alpha }));
 };
 const grid = () => { const g = Array.from({ length: 7 }, () => Array<number>(24).fill(0)); g[0][22] = 40; g[2][10] = 80; return g; };
-const DOW = ["一", "二", "三", "四", "五", "六", "日"];
+const DOW = ["日", "一", "二", "三", "四", "五", "六"];   // drawn row order, Sunday first
 
 describe("统计 7×24 heat (里)", () => {
   // 133×76 dots; no-glyph labels leave a 2-dot column; 11 rows for the hour ticks. The cells take the
@@ -47,7 +47,7 @@ describe("统计 7×24 heat (里)", () => {
     const { calls } = draw(one);
     const glyphs = lits(calls, C.AMBER).filter((p) => p.alpha < 0.6 && p.x < 2 * PITCH);
     // the label column is 1 + 2 dots wide: one label dot per weekday on dot 0
-    expect(glyphs.map((p) => p.alpha)).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.32, 0.32]);
+    expect(glyphs.map((p) => p.alpha)).toEqual([0.32, 0.5, 0.5, 0.5, 0.5, 0.5, 0.32]);   // Sunday first: rows 0 and 6 are the weekend
     const ticks = lits(calls, C.AMBER).filter((p) => p.y > 65 * PITCH && p.alpha === 0.45);
     expect(ticks).toHaveLength(5);
   });
@@ -81,6 +81,7 @@ describe("统计 7×24 heat (表)", () => {
     const { calls, g } = draw();
     const text = calls.filter((c) => c.op === "fillText");
     expect(text.map((c) => c.args[0])).toEqual([...DOW, "0", "6", "12", "18", "23"]);
+    expect(text.slice(0, 7).map((c) => c.fill)).toEqual(["#97a1ae", "#5b6573", "#5b6573", "#5b6573", "#5b6573", "#5b6573", "#97a1ae"]);   // Sunday first
     expect(g.x0).toBe(30);
     expect(g.x0 + 24 * g.cw).toBeCloseTo(400);
     expect(g.ch).toBeCloseTo((228 - 16) / 7);

@@ -1,6 +1,6 @@
 // 案件时间流 (`stream`, lab s3): a weekly streamgraph — one band per task, as thick as the task's wall clock that
 // week with concurrent tasks splitting it evenly (U17, so a week's bands add up to its wall clock), stacked about the
-// centre line in the lab's inside-out order. Weeks = the Monday weeks the range's 5:00 days touch (calendar's), a
+// centre line in the lab's inside-out order. Weeks = the Sunday-first weeks the range's 5:00 days touch (calendar's), a
 // week the range cuts labelled dim. 里: LED dots with each band's code knocked out at its thickest column; 表: ink
 // polygons.
 import { bits as defaultBits } from "../../../led/bits";
@@ -24,7 +24,7 @@ export interface Stream { weeks: StreamWeek[]; order: string[]; totals: Map<stri
 
 export function deriveStream(prep: Prepared, days: readonly DayAgg[]): Stream {
   const weeks = deriveCalendar(days).weeks.map((w): StreamWeek => {
-    const a = dayStartMs(w.mon);
+    const a = dayStartMs(w.start);
     return { ...w, by: splitBy(segments(prep, a, a + 7 * DAY_MS), prep, (s) => s.task_id ?? "") };
   });
   const totals = new Map<string, number>();

@@ -21,6 +21,7 @@ import { DAY_MS } from "../viz/day";
 import { tv } from "../viz/strings";
 import { deriveStream, drawStreamOmote, drawStreamUra, STREAM_HEIGHT, streamAt, type Stream as St, type StreamGeom } from "../viz/stream";
 import { TipBadge, useViewHover } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 const md = (date: string, plus: number) => mdOf(new Date(Date.parse(`${date}T00:00:00Z`) + plus * DAY_MS).toISOString().slice(0, 10));
 
@@ -58,7 +59,7 @@ function StreamChart({ st, title }: { st: St; title: (k: string) => string }) {
   const geom = useRef<StreamGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawStreamOmote(x, st, hover, { w, h }, bodyFont, sil) : drawStreamUra(x, st, hover, { w, h, offX, offY }, glyphOf(lang), undefined, sil);
-  }, [st, hover, world, lang, tick, sil], cv);
+  }, [st, hover, world, lang, tick, sil], cv, { dataDeps: [st] });
   useEffect(() => { setTip(null); }, [st, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, hit = g ? streamAt(g, st, e.clientX - r.left, e.clientY - r.top) : null;
@@ -72,7 +73,7 @@ function StreamChart({ st, title }: { st: St; title: (k: string) => string }) {
             <TipBadge id={k || null} />
             <span>{title(k)}</span>
           </div>
-          <div className="m">{tv(lang, "stream.week", { w: wk.label, a: md(wk.mon, 0), b: md(wk.mon, 6) }) + (wk.cut ? tv(lang, "stream.cut") : "")} · {tv(lang, "wall", { v: hours(wk.by.get(k) ?? 0) })}</div>
+          <TipK>{tv(lang, "stream.week", { w: wk.label, a: md(wk.start, 0), b: md(wk.start, 6) }) + (wk.cut ? tv(lang, "stream.cut") : "")} · {tv(lang, "wall", { v: hours(wk.by.get(k) ?? 0) })}</TipK>
           <div className="s">{tv(lang, "stream.tot", { h: hours(st.totals.get(k) ?? 0) })}</div>
         </>
       ),

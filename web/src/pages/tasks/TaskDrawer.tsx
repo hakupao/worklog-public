@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ApiError, ConflictError, isLinkedError } from "../../api/client";
-import { useDeleteTask, useDeliverableVerdict, usePatchSession, usePatchTask, useRequesters, useTask } from "../../api/queries";
+import { ownRefetch } from "../../api/dataChange";
+import { useDeleteTask, useDeliverableVerdict, usePatchSession, usePatchTask, useRequesters, useTask, useTasks } from "../../api/queries";
 import type { AutoDeliverable, Note, Session, TaskDetail, TaskPatch, TaskStatus } from "../../api/types";
 import { InlineEdit } from "../../components/InlineEdit";
 import { toast } from "../../components/Toast";
 import { compactCount, minutesToHoursInput } from "../../lib/format";
 import { jstDateOf, weekOfDate } from "../../lib/jst";
 import { isComposingEvent } from "../../lib/ime";
-import { joinRequesters, splitRequesters } from "../../lib/requesters";
+import { countByRequester, joinRequesters, splitRequesters } from "../../lib/requesters";
 import { HOURS_TO_MINUTES, parseTaskHours, relativeToCwd } from "../../lib/taskDetail";
 import { sumTokens } from "../../lib/tokens";
 import { fmtMoney } from "../../i18n/format";
@@ -20,10 +21,15 @@ import { Mod } from "../../ui/Mod";
 import { machineLabel } from "../../ui/machine";
 import { lineColor } from "../../ui/palette";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
+import { Confirm } from "../../ui/ov/Confirm";
+import { Listbox } from "../../ui/ov/Listbox";
+import { ActionBar, FigStrip, OvBtn, OvHead, OvRow, OvRows, WrapTitle } from "../../ui/ov/parts";
 import { elapsed, taskCode } from "../now/format";
 import { reportWriteError } from "../timeline/SessionDrawer";
 import { DayStrip } from "./DayStrip";
 import type { TaskRow } from "./layout";
+import { diagIdOf, withDiag } from "../../diag/report";
+import { useExpand } from "../../motion/expand";
 
 const h1 = (m: number) => (m / 60).toFixed(1);
 const LAMP: Record<TaskStatus, string> = { open: "live", hold: "amber", done: "dim" };
@@ -37,8 +43,9 @@ const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
 /** Focus went with a control that unmounted (it sits on the page or on the drawer itself, an ancestor of `el`). */
 const focusLost = (el: Element | null) => { const a = document.activeElement; return !a || (!!el && a.contains(el)); };
 
-/** The 案件 drawer's content (prototype page-tasks.html renderDrawer): every field of the old TaskDrawer,
- *  edited in place. `row` is the list's row for this task (this week's per-day minutes); `days` the week's days. */
+/** The 案件 drawer's content (prototype page-tasks.html renderDrawer; overlays B: head with the editable 案件名, figures,
+ *  ruled rows, the status moves and 删除 in the action bar): every field of the old TaskDrawer, edited in place.
+ *  `row` is the list's row for this task (this week's per-day minutes); `days` the week's days. */
 export function TaskDrawer({ id, row, days, live, onClose }: {
   id: string; row: TaskRow | undefined; days: string[];
   /** Sessions 运行中 by the 此刻 rule (the week layout's). */
@@ -54,24 +61,38 @@ export function TaskDrawer({ id, row, days, live, onClose }: {
   const detail = q.data ?? (deleted.current ? last.current : undefined);
   const lc = lineColor(id);
   return (
-    <div className="dw" style={{ "--lc": lc } as CSSProperties}>
-      <div className="dw-h">
-        <TaskBadge id={id} height={BADGE_H.drawer} /><span className="code">{taskCode(id)}</span>
-        <span className="id">{id}</span>
-        <span className="grow" />
-        <button type="button" className="ib lg2-fill" aria-label={t(lang, "common.close")} onClick={onClose}>×</button>
-      </div>
-      <div className="dw-b">
-        {detail
-          ? <Body d={detail} row={row} days={days} live={live} onDeleted={() => { deleted.current = true; }} onClose={onClose} />
-          : q.isError
-          ? (isNotFound(q.error)
-              ? <p className="mute" role="status">{t(lang, "tk.d.notFound")}</p>
-              : <p className="mute" role="alert">{t(lang, "tk.d.loadFailed")} <button type="button" className="fb lg2-fill" onClick={() => void q.refetch()}>{t(lang, "tl.retry")}</button></p>)
-          : <p className="mute" role="status">{t(lang, "tk.d.loading")}</p>}
-      </div>
+    <div className="dw ov-dw tk-dw" style={{ "--lc": lc } as CSSProperties}>
+      <OvHead kicker={t(lang, "ov.kick.task")} wrap edit={detail ? <TitleEdit d={detail} /> : undefined} onClose={onClose} />
+      {detail
+        ? <Body d={detail} row={row} days={days} live={live} onDeleted={() => { deleted.current = true; }} onClose={onClose} />
+        : <div className="dw-b">
+            {q.isError
+              ? (isNotFound(q.error)
+                  ? <p className="mute" role="status">{t(lang, "tk.d.notFound")}</p>
+                  : <p className="mute" role="alert">{withDiag(t(lang, "tk.d.loadFailed"), diagIdOf(q.error))} <button type="button" className="fb" onClick={() => void ownRefetch(() => q.refetch())}>{t(lang, "tl.retry")}</button></p>)
+              : <p className="mute" role="status">{t(lang, "tk.d.loading")}</p>}
+          </div>}
     </div>
   );
+}
+
+/** 案件名 in the head: the lit title at rest, the field while typing. */
+function TitleEdit({ d }: { d: TaskDetail }) {
+  const { lang } = useV2();
+  const k = d.task, save = useSave(d);
+  return (
+    <>
+      <InlineEdit ariaLabel={t(lang, "tk.d.title")} value={k.title}
+        onSave={async (v) => { if (v.trim() === "") { toast.info(t(lang, "tk.d.titleEmpty")); return; } await save({ title: v.trim() }); }}
+        display={<WrapTitle text={k.title} />} />
+      <PolishMark meta={k._polish?.title} entity="task" entityId={k.id} field="title" />
+    </>
+  );
+}
+
+function useSave(d: TaskDetail) {
+  const patch = usePatchTask(), k = d.task;
+  return (p: TaskPatch) => patch.mutateAsync({ id: k.id, updatedAt: k.updated_at, patch: p }).then(() => {});
 }
 
 function Body({ d, row, days, live, onDeleted, onClose }: {
@@ -79,36 +100,20 @@ function Body({ d, row, days, live, onDeleted, onClose }: {
 }) {
   const { lang } = useV2();
   const k = d.task;
-  const patch = usePatchTask();
-  const save = (p: TaskPatch) => patch.mutateAsync({ id: k.id, updatedAt: k.updated_at, patch: p }).then(() => {});
+  const save = useSave(d);
   // Hidden sessions are 不计入 for hours, and so for tokens and cost too (the old drawer's rule).
   const tok = sumTokens(d.sessions.filter((s) => s.hidden !== 1));
   const per = row?.perDay ?? days.map(() => 0), mx = Math.max(0, ...per);
   return (
     <>
-      <InlineEdit ariaLabel={t(lang, "tk.d.title")} className="dw-title" value={k.title}
-        onSave={async (v) => { if (v.trim() === "") { toast.info(t(lang, "tk.d.titleEmpty")); return; } await save({ title: v.trim() }); }}
-        display={<span>{k.title}</span>} />
-      <PolishMark meta={k._polish?.title} entity="task" entityId={k.id} field="title" />
-      <div className="fields">
-        <span className="k">{t(lang, "tk.d.req")}</span><Requesters requester={k.requester} save={save} />
-        <span className="k">{t(lang, "tk.d.proj")}</span>
-        <InlineEdit ariaLabel={t(lang, "tk.d.proj")} value={k.project} onSave={(v) => save({ project: v.trim() })} display={<span>{k.project || "--"}</span>} />
-        <span className="k">{t(lang, "tk.d.recv")}</span>
-        <InlineEdit ariaLabel={t(lang, "tk.d.recv")} className="num" type="date" value={k.received_at} onSave={(v) => save({ received_at: v })} />
-        <span className="k">{t(lang, "tk.d.done")}</span><span className="num">{k.done_at ?? "--"}</span>
-        <span className="k">{t(lang, "tk.d.status")}</span><Status status={k.status} save={save} />
-        <span className="k">{t(lang, "tk.d.manual")}</span>
-        <InlineEdit ariaLabel={t(lang, "tk.d.manual")} className="hours-edit num" placeholder="h" parse={parseTaskHours}
-          value={k.hours_manual !== null ? minutesToHoursInput(k.hours_manual * HOURS_TO_MINUTES) : ""}
-          onSave={async (v) => { const p = parseTaskHours(v); if (p.ok) await save({ hours_manual: p.minutes / HOURS_TO_MINUTES }); }}
-          restore={k.hours_manual !== null ? { label: t(lang, "tk.d.restoreHours"), onRestore: () => save({ hours_manual: null }) } : undefined}
-          display={k.hours_manual !== null ? <>{h1(k.hours_manual * HOURS_TO_MINUTES)}h <span className="mark">✎</span></> : <span className="mute">{t(lang, "tk.d.auto")}</span>} />
-      </div>
-      <div className="sum">
-        <span className="big">{h1(d.total_minutes)}<small>h {t(lang, "tk.d.total")}</small></span>
-        <span className="sit">{t(lang, "tk.d.week", { h: row ? `${h1(row.week)}h` : "--" })} · {tn(lang, "tk.u.sess", d.sessions.length)}</span>
-        <Mod id="tasks.cost" className="sit">
+      <div className="dw-b">
+        <div className="dw-sub"><TaskBadge id={k.id} height={BADGE_H.drawer} /><span className="code">{taskCode(k.id)}</span></div>
+        <FigStrip figs={[
+          { value: `${h1(d.total_minutes)}h`, label: t(lang, "tk.d.total") },
+          { value: row ? `${h1(row.week)}h` : "--", label: t(lang, "tk.d.fWeek") },
+          { value: String(d.sessions.length), label: t(lang, "tk.d.fSess") },
+        ]} />
+        <Mod id="tasks.cost" className="dw-line">
           {tok.collected === 0 && tok.notCollected > 0
             ? t(lang, "tk.d.tokNone")
             : tok.collected > 0 && <>
@@ -117,24 +122,43 @@ function Body({ d, row, days, live, onDeleted, onClose }: {
                 {tok.notCollected > 0 && ` · ${t(lang, "tk.d.tokMissing", { n: tn(lang, "tk.u.sess", tok.notCollected) })}`}
               </>}
         </Mod>
+        <div className="wk" aria-hidden="true">
+          {days.map((day, i) => (
+            <span key={day} className="d">
+              <DayStrip vals={[per[i]]} max={mx} color={lineColor(k.id)} opt={{ colW: 9, gap: 0, rows: 14 }} height={45} />
+              <b>{per[i] ? h1(per[i]) : "–"}</b>
+              <span>{mdOf(day)} {t(lang, `tl.dow.${weekdayOfDate(day)}` as StrKey)}</span>
+            </span>
+          ))}
+        </div>
+        <OvRows>
+          <OvRow label={t(lang, "tk.d.req")}><Requesters requester={k.requester} save={save} /></OvRow>
+          <OvRow label={t(lang, "tk.d.proj")}>
+            <InlineEdit ariaLabel={t(lang, "tk.d.proj")} value={k.project} onSave={(v) => save({ project: v.trim() })} display={<span>{k.project || "--"}</span>} />
+          </OvRow>
+          <OvRow label={t(lang, "tk.d.recv")}>
+            <InlineEdit ariaLabel={t(lang, "tk.d.recv")} className="num" date value={k.received_at} onSave={(v) => save({ received_at: v })} />
+          </OvRow>
+          <OvRow label={t(lang, "tk.d.done")}><span className="num">{k.done_at ?? "--"}</span></OvRow>
+          <OvRow label={t(lang, "tk.d.status")}><span className="badge"><span className={`lamp ${LAMP[k.status]}`} />{t(lang, `tk.st.${k.status}` as StrKey)}</span></OvRow>
+          <OvRow label={t(lang, "tk.d.manual")}>
+            <InlineEdit ariaLabel={t(lang, "tk.d.manual")} className="hours-edit num" placeholder="h" parse={parseTaskHours}
+              value={k.hours_manual !== null ? minutesToHoursInput(k.hours_manual * HOURS_TO_MINUTES) : ""}
+              onSave={async (v) => { const p = parseTaskHours(v); if (p.ok) await save({ hours_manual: p.minutes / HOURS_TO_MINUTES }); }}
+              restore={k.hours_manual !== null ? { label: t(lang, "tk.d.restoreHours"), onRestore: () => save({ hours_manual: null }) } : undefined}
+              display={k.hours_manual !== null ? <>{h1(k.hours_manual * HOURS_TO_MINUTES)}h <span className="mark">✎</span></> : <span className="mute">{t(lang, "tk.d.auto")}</span>} />
+          </OvRow>
+          <OvRow label={t(lang, "tl.p.id")}><span className="mono id">{k.id}</span></OvRow>
+        </OvRows>
+        <h3>{t(lang, "tk.d.think")}<span className="grow" /></h3>
+        <InlineEdit ariaLabel={t(lang, "tk.d.think")} className="prose" multiline value={k.thinking} onSave={(v) => save({ thinking: v })}
+          display={k.thinking ? <span>{k.thinking}</span> : <span className="mute">{t(lang, "tk.d.thinkEmpty")}</span>} />
+        <PolishMark meta={k._polish?.thinking} entity="task" entityId={k.id} field="thinking" />
+        <Deliverables d={d} save={save} />
+        <Sessions sessions={d.sessions} live={live} />
+        <Notes notes={d.notes} />
       </div>
-      <div className="wk" aria-hidden="true">
-        {days.map((day, i) => (
-          <span key={day} className="d">
-            <DayStrip vals={[per[i]]} max={mx} color={lineColor(k.id)} opt={{ colW: 9, gap: 0, rows: 14 }} height={45} />
-            <b>{per[i] ? h1(per[i]) : "–"}</b>
-            <span>{mdOf(day)} {t(lang, `tl.dow.${weekdayOfDate(day)}` as StrKey)}</span>
-          </span>
-        ))}
-      </div>
-      <h3>{t(lang, "tk.d.think")}<span className="grow" /></h3>
-      <InlineEdit ariaLabel={t(lang, "tk.d.think")} className="prose" multiline value={k.thinking} onSave={(v) => save({ thinking: v })}
-        display={k.thinking ? <span>{k.thinking}</span> : <span className="mute">{t(lang, "tk.d.thinkEmpty")}</span>} />
-      <PolishMark meta={k._polish?.thinking} entity="task" entityId={k.id} field="thinking" />
-      <Deliverables d={d} save={save} />
-      <Sessions sessions={d.sessions} live={live} />
-      <Notes notes={d.notes} />
-      <Danger d={d} onDeleted={onDeleted} onClose={onClose} />
+      <Acts d={d} save={save} onDeleted={onDeleted} onClose={onClose} />
     </>
   );
 }
@@ -148,6 +172,7 @@ function Deliverables({ d, save }: { d: TaskDetail; save: (p: TaskPatch) => Prom
   const list = d.task.deliverables;
   const [draft, setDraft] = useState("");
   const [all, setAll] = useState(false);
+  const exBox = useRef<HTMLDivElement>(null), exEx = useExpand(exBox, all);
   const busy = useRef(false);
   const verdict = useDeliverableVerdict();
   const write = async (next: string[], after?: () => void, failed?: () => void) => {
@@ -195,7 +220,7 @@ function Deliverables({ d, save }: { d: TaskDetail; save: (p: TaskPatch) => Prom
           ? <span className="ttl">{/^https?:\/\//.test(a.key) ? <a href={a.key} target="_blank" rel="noreferrer" title={a.key}>{p}</a> : p}</span>
           : <span title={a.key}><bdi dir="ltr">{p}</bdi></span>}
         <span className="src" title={a.reason || undefined}>{tag(a)}</span>
-        <button type="button" className="fb lg2-fill" aria-label={t(lang, v === "out" ? "tk.d.autoOut" : "tk.d.autoIn", { p })}
+        <button type="button" className="fb" aria-label={t(lang, v === "out" ? "tk.d.autoOut" : "tk.d.autoIn", { p })}
           onClick={() => judge(a, v, i)}>{v === "out" ? "×" : "＋"}</button>
       </li>
     );
@@ -209,7 +234,7 @@ function Deliverables({ d, save }: { d: TaskDetail; save: (p: TaskPatch) => Prom
         : <ul ref={ul} className="files">
             {list.map((f, i) => (
               <li key={`${f}-${i}`}><span title={f}><bdi dir="ltr">{f}</bdi></span>
-                <button type="button" className="fb lg2-fill" aria-label={t(lang, "tk.d.rmDeliv", { p: f })} onClick={() => remove(i)}>×</button>
+                <button type="button" className="fb" aria-label={t(lang, "tk.d.rmDeliv", { p: f })} onClick={() => remove(i)}>×</button>
               </li>
             ))}
             {shown.map((a, i) => autoRow(a, list.length + i, "out"))}
@@ -222,10 +247,13 @@ function Deliverables({ d, save }: { d: TaskDetail; save: (p: TaskPatch) => Prom
           const v = draft.trim();
           if (v) void write([...list, v], () => setDraft(""));
         }} />
-      {excluded.length > 0 && (all
-        ? <><ul className="files">{excluded.map((a) => autoRow(a, undefined, "in"))}</ul>
-            <button type="button" className="fb lg2-fill" aria-expanded="true" onClick={() => setAll(false)}>{t(lang, "tk.d.less")}</button></>
-        : <button type="button" className="fb lg2-fill" aria-expanded="false" onClick={() => setAll(true)}>{t(lang, "tk.d.excl", { n: excluded.length })}</button>)}
+      {excluded.length > 0 && <>
+        {/* opens and folds away (motion §9); a flow-root, so the list's margins are inside the height it tweens */}
+        {exEx.mounted && <div ref={exBox} style={{ display: "flow-root" }}><ul className="files">{excluded.map((a) => autoRow(a, undefined, "in"))}</ul></div>}
+        {all
+          ? <button type="button" className="fb" aria-expanded="true" onClick={() => setAll(false)}>{t(lang, "tk.d.less")}</button>
+          : <button type="button" className="fb" aria-expanded="false" onClick={() => setAll(true)}>{t(lang, "tk.d.excl", { n: excluded.length })}</button>}
+      </>}
     </>
   );
 }
@@ -235,8 +263,9 @@ function Deliverables({ d, save }: { d: TaskDetail; save: (p: TaskPatch) => Prom
 function Requesters({ requester, save }: { requester: string; save: (p: TaskPatch) => Promise<void> }) {
   const { lang } = useV2();
   const [draft, setDraft] = useState("");
-  const busy = useRef(false), listId = useId();
+  const busy = useRef(false);
   const sug = useRequesters();
+  const perRequester = countByRequester(useTasks().data ?? []);      // each name's 「n 件」
   const names = splitRequesters(requester);
   const write = async (next: string[], after?: () => void, failed?: () => void) => {
     if (busy.current) return;
@@ -264,43 +293,15 @@ function Requesters({ requester, save }: { requester: string; save: (p: TaskPatc
     void write(next, () => setDraft(""));
   };
   return (
-    <span ref={chips} className="chips" lang="ja">
+    <span ref={chips} className="chips" lang="ja"
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement) === box.current && !isComposingEvent(e, false)) { e.preventDefault(); add(); } }}>
       {names.map((n, i) => (
-        <span key={n} className="chip lg2-fill">{n}
+        <span key={n} className="chip">{n}
           {names.length > 1 && <button type="button" aria-label={t(lang, "tk.d.rmReq", { n })} onClick={() => remove(i)}>×</button>}
         </span>
       ))}
-      <input ref={box} className="add" aria-label={t(lang, "tk.d.addReqLabel")} placeholder={t(lang, "tk.d.addReq")} list={listId} value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && !isComposingEvent(e, false)) { e.preventDefault(); add(); } }} />
-      <datalist id={listId}>{(sug.data ?? []).map((r) => <option key={r} value={r} />)}</datalist>
-    </span>
-  );
-}
-
-/** The badge and the transitions out of it; done_at is never sent (the server fills it). A second click while
- *  the first is in flight is ignored. */
-function Status({ status, save }: { status: TaskStatus; save: (p: TaskPatch) => Promise<void> }) {
-  const { lang } = useV2();
-  const busy = useRef(false), row = useRef<HTMLSpanElement>(null), moved = useRef(false);
-  // the buttons are keyed by their target status: the clicked one unmounts, so focus goes to the new first one
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    if (focusLost(row.current)) row.current?.querySelector("button")?.focus();
-  }, [status]);
-  const go = async (s: TaskStatus) => {
-    if (busy.current) return;
-    busy.current = true;
-    moved.current = true;
-    try { await save({ status: s }); } catch (err) { moved.current = false; reportWriteError(lang, err); } finally { busy.current = false; }
-  };
-  return (
-    <span ref={row} className="st-row">
-      <span className="badge"><span className={`lamp ${LAMP[status]}`} />{t(lang, `tk.st.${status}` as StrKey)}</span>
-      {NEXT[status].map(([s, key, pri]) => (
-        <button key={s} type="button" className={`fb lg2-fill${pri ? " pri" : ""}`} onClick={() => void go(s)}>{t(lang, key)}</button>
-      ))}
+      <Listbox free ref={box} className="add" label={t(lang, "tk.d.addReqLabel")} placeholder={t(lang, "tk.d.addReq")}
+        value={draft} onChange={setDraft} options={(sug.data ?? []).map((r) => ({ value: r, label: r, hint: perRequester.has(r) ? tn(lang, "lb.task", perRequester.get(r)!) : undefined }))} />
     </span>
   );
 }
@@ -370,7 +371,7 @@ function SessionLine({ s, day, live, onUnlink }: {
     toast.info(t(lang, "tl.p.hiddenDone"), {
       label: t(lang, "tl.p.undo"),
       // the hide's own answer carries the fresh updated_at; the row from before would 409 against it
-      onClick: () => { void patch.mutateAsync({ id: row.id, updatedAt: row.updated_at, patch: { hidden: false } }).catch((e) => toast.error(t(lang, e instanceof ConflictError ? "tl.p.conflict" : "tl.p.undoFailed"))); },
+      onClick: () => { void patch.mutateAsync({ id: row.id, updatedAt: row.updated_at, patch: { hidden: false } }).catch((e) => toast.error(withDiag(t(lang, e instanceof ConflictError ? "tl.p.conflict" : "tl.p.undoFailed"), diagIdOf(e)))); },
     }, 10_000);
   });
   return (
@@ -381,8 +382,8 @@ function SessionLine({ s, day, live, onUnlink }: {
         {s.hidden === 1 && <> · {t(lang, "tk.d.excluded")}</>}
       </span>
       <span className="ac">
-        <button type="button" className="fb lg2-fill" onClick={() => void unlink()}>{t(lang, "tl.p.unlink")}</button>
-        <button type="button" className="fb lg2-fill" onClick={() => void hide()}>{t(lang, s.hidden ? "tl.p.unhide" : "tk.d.hide")}</button>
+        <button type="button" className="fb" onClick={() => void unlink()}>{t(lang, "tl.p.unlink")}</button>
+        <button type="button" className="fb" onClick={() => void hide()}>{t(lang, s.hidden ? "tl.p.unhide" : "tk.d.hide")}</button>
       </span>
       <span className="sm">{s.summary_effective || "--"}</span>
     </div>
@@ -407,18 +408,29 @@ function Notes({ notes }: { notes: Note[] }) {
   );
 }
 
-/** 删除案件: refused while anything is linked (the server refuses too, and its counts win when this copy was
- *  stale — it also knows the plan items this detail does not carry). One confirm step in place; Esc backs out. */
-function Danger({ d, onDeleted, onClose }: { d: TaskDetail; onDeleted: () => void; onClose: () => void }) {
+/** The action bar: the status moves out of the current one (the likely next first, primary; done_at is never sent —
+ *  the server fills it) and 删除案件, refused while anything is linked (the server refuses too, and its counts win when
+ *  this copy was stale — it also knows the plan items this detail does not carry). The delete asks in the shared
+ *  Confirm (a window above the drawer; Esc closes only it, focus back on 删除案件). A second click in flight is ignored. */
+function Acts({ d, save, onDeleted, onClose }: { d: TaskDetail; save: (p: TaskPatch) => Promise<void>; onDeleted: () => void; onClose: () => void }) {
   const { lang } = useV2();
   const del = useDeleteTask();
+  const status = d.task.status;
   const [step, setStep] = useState<"idle" | "confirm" | "busy">("idle");
-  const cancel = useRef<HTMLButtonElement>(null), trigger = useRef<HTMLButtonElement>(null), prev = useRef(step);
+  const box = useRef<HTMLDivElement>(null), busy = useRef(false), moved = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // the moves are keyed by their target status: the clicked one unmounts, so focus goes to the new first one
   useEffect(() => {
-    if (step === "confirm") cancel.current?.focus();
-    else if (step === "idle" && prev.current !== "idle") trigger.current?.focus();
-    prev.current = step;
-  }, [step]);
+    if (!moved.current) return;
+    moved.current = false;
+    if (focusLost(box.current)) box.current?.querySelector("button")?.focus();
+  }, [status]);
+  const go = async (to: TaskStatus) => {
+    if (busy.current) return;
+    busy.current = true;
+    moved.current = true;
+    try { await save({ status: to }); } catch (err) { moved.current = false; reportWriteError(lang, err); } finally { busy.current = false; }
+  };
   const s = d.sessions.length, n = d.notes.length, code = taskCode(d.task.id);
   const run = async () => {
     setStep("busy");
@@ -427,6 +439,7 @@ function Danger({ d, onDeleted, onClose }: { d: TaskDetail; onDeleted: () => voi
       // the await continuation one microtask later — one render too late to stop the 404 refetch
       await del.mutateAsync({ id: d.task.id, updatedAt: d.task.updated_at }, { onSuccess: onDeleted });
       toast.info(t(lang, "tk.d.deleted", { c: code }));
+      setStep("idle");                    // closes with the drawer (one commit: the drawer's focus return runs last)
       onClose();
     } catch (err) {
       setStep("idle");
@@ -434,23 +447,21 @@ function Danger({ d, onDeleted, onClose }: { d: TaskDetail; onDeleted: () => voi
         const b = err.body;
         const su = tn(lang, "tk.u.sess", b.sessions), nu = tn(lang, "tk.u.note", b.notes);
         toast.error(b.plans ? t(lang, "tk.d.linkedPlans", { s: su, n: nu, p: tn(lang, "tk.u.plan", b.plans) }) : t(lang, "tk.d.linked", { s: su, n: nu }));
-      } else toast.error(t(lang, err instanceof ConflictError ? "tk.d.delConflict" : "tk.d.delFailed"));
+      } else toast.error(withDiag(t(lang, err instanceof ConflictError ? "tk.d.delConflict" : "tk.d.delFailed"), diagIdOf(err)));
     }
   };
   return (
-    <div className="danger">
-      <h3>{t(lang, "tk.d.danger")}<span className="grow" /></h3>
-      {step === "idle"
-        ? <>
-            <button ref={trigger} type="button" className="fb lg2-fill warn" disabled={s + n > 0} onClick={() => setStep("confirm")}>{t(lang, "tk.d.delete")}</button>
-            {s + n > 0 && <p className="mute">{t(lang, "tk.d.linked", { s: tn(lang, "tk.u.sess", s), n: tn(lang, "tk.u.note", n) })}</p>}
-          </>
-        : <span className="opts" role="alertdialog" aria-label={t(lang, "tk.d.delConfirm", { c: code })}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (step === "confirm") setStep("idle"); } }}>
-            <span className="mute">{t(lang, "tk.d.delConfirm", { c: code })}</span>
-            <button type="button" className="fb lg2-fill pri warn" disabled={step === "busy"} onClick={() => void run()}>{t(lang, "tk.d.delDo")}</button>
-            <button ref={cancel} type="button" className="fb lg2-fill" disabled={step === "busy"} onClick={() => setStep("idle")}>{t(lang, "tk.d.delCancel")}</button>
-          </span>}
+    <div ref={box} className="dw-acts">
+      {s + n > 0 && <p className="dw-hint">{t(lang, "tk.d.linked", { s: tn(lang, "tk.u.sess", s), n: tn(lang, "tk.u.note", n) })}</p>}
+      <ActionBar>
+        {NEXT[status].map(([to, key, pri]) => (
+          <OvBtn key={to} kind={pri ? "primary" : "plain"} onClick={() => void go(to)}>{t(lang, key)}</OvBtn>
+        ))}
+        {/* focused on click (Safari does not): the confirm hands focus back to what had it at open */}
+        <OvBtn ref={trigger} kind="danger" disabled={s + n > 0} onClick={() => { trigger.current?.focus(); setStep("confirm"); }}>{t(lang, "tk.d.delete")}</OvBtn>
+      </ActionBar>
+      <Confirm open={step !== "idle"} title={t(lang, "ov.confirm.delete")} message={<>{t(lang, "tk.d.delConfirm", { c: code })}<br /><b>{t(lang, "ov.confirm.undo")}</b></>}
+        confirmLabel={t(lang, "tk.d.delDo")} busy={step === "busy"} onCancel={() => setStep("idle")} onConfirm={() => void run()} />
     </div>
   );
 }

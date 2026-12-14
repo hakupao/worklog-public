@@ -5,7 +5,9 @@ import { toast } from "../components/Toast";
 import { t } from "../i18n/t";
 import { readCachedPrefs, writeCachedPrefs } from "./cache";
 import { DEFAULT_PREFS } from "./defaults";
+import { worldFxOf } from "./normalize";
 import type { Prefs } from "./types";
+import { diagIdOf, withDiag } from "../diag/report";
 
 export const PREFS_KEY = ["prefs"] as const;
 
@@ -22,7 +24,7 @@ export function usePrefs() {
   const q = useQuery({
     queryKey: PREFS_KEY,
     queryFn: async () => {
-      const s = seq, p = await api.prefs();
+      const s = seq, raw = await api.prefs(), p = { ...raw, worldFx: worldFxOf(raw.worldFx) };
       if (s !== seq) return qc.getQueryData<Prefs>(PREFS_KEY) ?? p;
       writeCachedPrefs(p);
       return p;
@@ -42,11 +44,11 @@ export function usePrefs() {
     writeCachedPrefs(next);
     chain = chain.then(async () => {
       try {
-        const saved = await api.putPrefs(next);
+        const raw = await api.putPrefs(next), saved = { ...raw, worldFx: worldFxOf(raw.worldFx) };
         // Only adopt the server's copy if nothing newer was set meanwhile.
         if (mine === seq) { qc.setQueryData(PREFS_KEY, saved); writeCachedPrefs(saved); }
-      } catch {
-        toast.error(t(next.lang, "common.saveFailed"));
+      } catch (err) {
+        toast.error(withDiag(t(next.lang, "common.saveFailed"), diagIdOf(err)));
         await qc.invalidateQueries({ queryKey: PREFS_KEY });
       }
     });

@@ -10,6 +10,7 @@ export const DEFAULT_PREFS: Prefs = {
   worldFx: "scan",
   dock: "auto",
   speed: 1,
+  anim: "on",
   omote: { font: "plex", hide: ["now.cost", "stats.cost", "stats.review"] },
   predict: {
     runningMin: 10,

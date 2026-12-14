@@ -223,8 +223,8 @@ describe("StatsPage — hover tips on the charts and the model rows", () => {
     page();
     const cv = (await region("工作节奏")).querySelector<HTMLCanvasElement>("canvas.st-heat")!;
     await waitFor(() => expect(drawn.get(cv)?.length).toBeGreaterThan(0));
-    // 30px of labels, then 24 cells of 10px; 7 rows of 10px: Wednesday 10:00 is x 130–140, y 20–30
-    fireEvent.pointerMove(cv, { clientX: 100 + 135, clientY: 50 + 25 });
+    // 30px of labels, then 24 cells of 10px; 7 rows of 10px, Sunday first: Wednesday 10:00 is x 130–140, y 30–40
+    fireEvent.pointerMove(cv, { clientX: 100 + 135, clientY: 50 + 35 });
     expect(tip().querySelector(".h")!.textContent).toBe("周三 10 时");
     expect(tip().querySelector(".m")!.textContent).toBe("80 分");
     fireEvent.pointerMove(cv, { clientX: 100 + 10, clientY: 50 + 25 });     // on the weekday labels

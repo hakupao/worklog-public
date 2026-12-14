@@ -10,6 +10,9 @@ import { parseMRoute } from "../../src/m/route";
 import { J } from "../../src/predict/fixtures";
 import { V2TestProvider } from "../helpers";
 import { conflict, plServer } from "../pl-serve";
+import { LIMIT, osReduced, setReducedSource } from "../../src/motion/tokens";
+import { installAnim, uninstallAnim } from "./anim-env";
+import { gate } from "./gate";
 
 const page = (hash = "#/m/plan") => render(<V2TestProvider><Plan route={parseMRoute(hash)} /><ToastHost /></V2TestProvider>);
 const rows = (c: HTMLElement) => [...c.querySelectorAll(".m-open .m-t1")].map((e) => e.firstChild?.textContent);
@@ -175,6 +178,11 @@ describe("计划 (phone)", () => {
     fireEvent.click(screen.getByRole("button", { name: "[保存]" }));
     expect(save).toHaveBeenCalledWith("D3", { detail: "新目标" });
   });
+  it("Save is the primary cell of the action bar (B); Delete the danger one", () => {
+    render(<V2TestProvider><PlanSheet item={dayItem({ id: "D1", text: "t" })} act={{ save: vi.fn() } as never} onClose={() => {}} /></V2TestProvider>);
+    expect(screen.getByRole("button", { name: "[保存]" })).toHaveClass("ov-btn", "p");
+    expect(screen.getByRole("button", { name: "[删除]" })).toHaveClass("ov-btn", "danger");
+  });
   it("the status is a segmented control; 部分 then 保存 sends manual_status partial", async () => {
     const save = vi.fn().mockResolvedValue({});
     render(<V2TestProvider><PlanSheet item={dayItem({ id: "D1", text: "x", manual_status: null })} act={{ save } as never} onClose={() => {}} /><ToastHost /></V2TestProvider>);
@@ -240,5 +248,304 @@ describe("计划 (phone)", () => {
     page("#/m/plan/2026-10-09");
     await screen.findByText(/10\/9/);
     expect(screen.getByRole("button", { name: "后一天" })).toBeDisabled();
+  });
+  it("a day not loaded yet keeps the last day's plan, marked 更新中 and inert — no skeleton", async () => {
+    plServer();
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan"));
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const open = gate((u) => u.startsWith("/api/day-plans/2026-10-01"));
+    rerender(ui("#/m/plan/2026-10-01"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect(container.querySelector(".m-skel")).toBeNull();
+    expect(rows(container)).toHaveLength(3);
+    expect(container.querySelector(".m-grp")).toHaveAttribute("inert");
+    expect(container.querySelector(".m-add")).toHaveAttribute("inert");
+    open();
+    await waitFor(() => expect(rows(container)).toEqual(["昨天的"]));
+    expect(screen.queryByText("更新中…")).toBeNull();
+    expect(container.querySelector(".m-grp")).not.toHaveAttribute("inert");
+  });
+  it("from a not-started day to one not loaded yet: the skeleton, never a false 未开始 for the new day", async () => {
+    plServer();
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan/2026-10-03"));
+    expect(await screen.findByRole("button", { name: /开始/ })).toBeInTheDocument();
+    const open = gate((u) => u.startsWith("/api/day-plans/2026-10-01"));
+    rerender(ui("#/m/plan/2026-10-01"));
+    await waitFor(() => expect(container.querySelector(".m-skel")).not.toBeNull());
+    expect(screen.queryByRole("button", { name: /开始/ })).toBeNull();
+    open();
+    await waitFor(() => expect(rows(container)).toEqual(["昨天的"]));
+  });
+  it("while the last day is kept, tapping one of its items opens no sheet (its rows belong to that day)", async () => {
+    plServer();
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan"));
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const open = gate((u) => u.startsWith("/api/day-plans/2026-10-01"));
+    rerender(ui("#/m/plan/2026-10-01"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    fireEvent.click(container.querySelectorAll(".m-open")[2]);       // jsdom ignores inert: editItem must stay null
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open();
+    await waitFor(() => expect(rows(container)).toEqual(["昨天的"]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("the next day failing to load: ErrorState replaces 更新中 and the last day's items", async () => {
+    plServer();
+    const inner = globalThis.fetch;
+    // a status the client does not retry (shouldRetry), so the failure lands at once
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => (String(u).startsWith("/api/day-plans/2026-10-01")
+      ? new Response(JSON.stringify({ error: "boom" }), { status: 404, headers: { "Content-Type": "application/json" } }) : inner(u, init))));
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan"));
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const open = gate((u) => u.startsWith("/api/day-plans/2026-10-01"));
+    rerender(ui("#/m/plan/2026-10-01"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    open();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("更新中…")).toBeNull();
+    expect(rows(container)).toEqual([]);
+  });
+});
+
+describe("计划 (phone) MP2: optimistic tick, list FLIP, add box", () => {
+  const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+  const marks = (c: HTMLElement) => [...c.querySelectorAll(".m-grp .m-x")].map((e) => e.textContent);
+  /** Rows 46px apart under the group's top; everything else 0 (the FLIP reads boxes relative to the group). */
+  function rowBoxes() {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const r = (top: number, h: number) => ({ left: 0, top, width: 390, height: h, right: 390, bottom: top + h, x: 0, y: top, toJSON() { return this; } }) as DOMRect;
+      const p = this.parentElement;
+      if (this.matches(".m-grp")) return r(100, 400);
+      if (p?.matches(".m-grp") && !this.hasAttribute("data-ghost")) return r(100 + [...p.children].filter((e) => !e.hasAttribute("data-ghost")).indexOf(this) * 46, 46);
+      return r(0, 0);
+    });
+  }
+  const moves = (spy: ReturnType<typeof animSpy>, els: Element[]) => spy.mock.calls.filter((c, i) =>
+    els.includes(spy.mock.contexts[i] as Element) && String((c[0] as Keyframe[])[0]?.transform ?? "").startsWith("translate("));
+  const animSpy = () => vi.spyOn(Element.prototype, "animate");
+  afterEach(() => { uninstallAnim(); setReducedSource(osReduced); });
+
+  it("a tap shows [x] at once, before the write answers", async () => {
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m) => (m === "PATCH" ? new Promise<Response>(() => {}) : null));      // the write never answers
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);          // D2: none → done
+    expect(marks(container)[1]).toBe("[x]");
+    expect(screen.getAllByRole("button", { name: "切换完成" })[1]).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(s.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    expect(s.calls[0].body).toMatchObject({ manual_status: "done" });                   // the write is the same as ever
+  });
+
+  it("a write answered but the row's data never changes (a dropped write): the tick goes back after LIMIT.optimistic", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(J("2026-10-02 14:20")));
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m, u) => (m === "PATCH" ? ok(s.db.days["2026-10-02"]!.items.find((x) => u.includes(x.id))) : null));   // 200, row unchanged
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);
+    expect(marks(container)[1]).toBe("[x]");
+    await waitFor(() => expect(s.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(LIMIT.optimistic - 500); });
+    expect(marks(container)[1]).toBe("[x]");                                            // still waiting for the data
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(marks(container)[1]).toBe("[ ]");
+  });
+
+  it("a write that lands: the refetched row (new updated_at) shows the server's status, not the tick", async () => {
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m, u) => {
+      if (m !== "PATCH") return null;
+      const it = s.db.days["2026-10-02"]!.items.find((x) => u.includes(x.id))!;
+      Object.assign(it, { manual_status: "partial", final_status: "partial", updated_at: "2026-09-01T00:00:05.000Z" });   // another device's answer wins
+      return ok(it);
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);
+    expect(marks(container)[1]).toBe("[x]");
+    await waitFor(() => expect(marks(container)[1]).toBe("[~]"), { timeout: 2000 });   // well before LIMIT.optimistic
+  });
+
+  it("not started → [开始]: the add box comes in", async () => {
+    plServer();
+    page("#/m/plan/2026-10-03");
+    fireEvent.click(await screen.findByRole("button", { name: "[开始安排明天]" }));
+    expect(await screen.findByRole("textbox", { name: "新增一条…" })).toBeInTheDocument();
+  });
+
+  it("with motion: a not-started day's first load never shows the add box; a started day turning not-started folds it", async () => {
+    installAnim();
+    plServer();
+    const seen: Element[] = [];
+    const mo = new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((n) => { if (n instanceof Element && (n.matches(".m-add") || n.querySelector(".m-add"))) seen.push(n); })));
+    mo.observe(document.body, { subtree: true, childList: true });
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan/2026-10-03"));
+    expect(await screen.findByRole("button", { name: "[开始安排明天]" })).toBeInTheDocument();
+    mo.disconnect();
+    expect(seen).toHaveLength(0);                                                        // no flash of a box that folds away
+    rerender(ui("#/m/plan"));
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const form = container.querySelector<HTMLElement>(".m-add")!;
+    expect(form).not.toBeNull();
+    const spy = animSpy();
+    rerender(ui("#/m/plan/2026-10-03"));
+    await screen.findByRole("button", { name: "[开始安排明天]" });
+    const fold = spy.mock.calls.filter((_, i) => spy.mock.contexts[i] === form);
+    expect(fold).toHaveLength(1);
+    expect(fold[0][0]).toMatchObject({ height: expect.any(Array) });
+    act(() => { form.getAnimations().forEach((a) => a.finish()); });
+    await waitFor(() => expect(container.querySelector(".m-add")).toBeNull());
+  });
+
+  it("an added item moves the rows below it (FLIP); a tick moves nothing", async () => {
+    installAnim();
+    rowBoxes();
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const before = [...container.querySelectorAll(".m-grp>.m-row")];
+    s.failNext((m) => {
+      if (m !== "POST") return null;
+      const it = dayItem({ id: "D0a", text: "最先的一条", sort: -1 });
+      s.db.days["2026-10-02"]!.items.unshift(it);
+      return ok(it, 201);
+    });
+    const spy = animSpy();
+    const input = screen.getByRole("textbox", { name: "新增一条…" });
+    fireEvent.change(input, { target: { value: "最先的一条" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(container.querySelectorAll(".m-grp>.m-row:not([data-ghost])")).toHaveLength(4));
+    const m = moves(spy, before);
+    expect(m).toHaveLength(3);                                                          // each old row glides down from 46px up
+    for (const c of m) expect((c[0] as Keyframe[])[0].transform).toBe("translate(0px,-46px)");
+    spy.mockClear();
+    const s0 = [...container.querySelectorAll(".m-grp>.m-row")];
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[2]);
+    await waitFor(() => expect(s.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "切换完成" })[2]).toHaveAttribute("aria-pressed", "true"));
+    expect(moves(spy, s0)).toHaveLength(0);
+  });
+
+  it("a deleted item leaves a ghost that fades; the rows below move up", async () => {
+    installAnim();
+    rowBoxes();
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const [, d2, d3] = [...container.querySelectorAll(".m-grp>.m-row")];
+    const spy = animSpy();
+    fireEvent.click(container.querySelectorAll(".m-open")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "[删除]" }));
+    fireEvent.click(screen.getByRole("button", { name: "[再点一次删除]" }));
+    await waitFor(() => expect(container.querySelectorAll(".m-grp>.m-row:not([data-ghost])")).toHaveLength(2));
+    expect(container.querySelectorAll(".m-grp>[data-ghost]")).toHaveLength(1);
+    expect(moves(spy, [d2, d3])).toHaveLength(2);
+    expect(s.calls[0]).toMatchObject({ method: "DELETE" });
+  });
+
+  it("anim=off: the tick still shows at once, with no fade and no glide", async () => {
+    installAnim();
+    setReducedSource(() => true);
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m) => (m === "PATCH" ? new Promise<Response>(() => {}) : null));
+    const spy = animSpy();
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);
+    expect(marks(container)[1]).toBe("[x]");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("the tick fades in when it changes (tap, EASE.out)", async () => {
+    installAnim();
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m) => (m === "PATCH" ? new Promise<Response>(() => {}) : null));
+    const spy = animSpy();
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);
+    const mark = container.querySelectorAll(".m-grp .m-x")[1];
+    const fade = spy.mock.calls.filter((_, i) => spy.mock.contexts[i] === mark);
+    expect(fade).toHaveLength(1);
+    expect(fade[0][0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+  });
+  it("a day change leaves no ghosts of the last day's rows (a browser's ResizeObserver reports the kept section too)", async () => {
+    installAnim();
+    rowBoxes();
+    // as in a browser: an observed element is reported once soon after observe()
+    vi.stubGlobal("ResizeObserver", class { constructor(private cb: () => void) {} observe() { setTimeout(() => this.cb(), 0); } disconnect() {} });
+    plServer();
+    const ui = (hash: string) => <V2TestProvider><Plan route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/plan"));
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    const placed: Element[] = [];
+    const mo = new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((n) => { if (n instanceof Element && n.hasAttribute("data-ghost")) placed.push(n); })));
+    mo.observe(container, { subtree: true, childList: true });
+    const open = gate((u) => u.startsWith("/api/day-plans/2026-10-01"));
+    rerender(ui("#/m/plan/2026-10-01"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });   // the observer's report of the kept section
+    open();
+    await waitFor(() => expect(container.querySelectorAll(".m-grp>.m-row:not([data-ghost])")).toHaveLength(1));
+    mo.disconnect();
+    expect(placed).toHaveLength(0);
+  });
+  it("review L1: the plan sheet opened for another item (a new Seg per item) puts its status thumb in place, no slide", async () => {
+    installAnim();
+    plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    fireEvent.click(container.querySelectorAll(".m-open")[0]);        // D1: 按 AI
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const spy = animSpy();
+    fireEvent.click(container.querySelectorAll(".m-grp>.m-row:not([data-ghost]) .m-open")[2]);   // D3: 部分
+    const th = screen.getByRole("dialog").querySelector(".m-seg-thumb");
+    expect(th).not.toBeNull();
+    expect(spy.mock.contexts.filter((c) => c === th)).toHaveLength(0);
+  });
+
+  it("review L4: a toggle whose write fails takes its tick back as soon as the write gives up, not after LIMIT.optimistic", async () => {
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m) => (m === "PATCH" ? ok({ error: "boom" }, 500) : null));
+    fireEvent.click(screen.getAllByRole("button", { name: "切换完成" })[1]);
+    expect(marks(container)[1]).toBe("[x]");
+    await waitFor(() => expect(marks(container)[1]).toBe("[ ]"), { timeout: 2000 });
+  });
+  it("review L4: a second tap while the first write is in flight (dropped by the queue) keeps the first tap's tick", async () => {
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    s.failNext((m) => (m === "PATCH" ? new Promise<Response>(() => {}) : null));
+    const box = () => screen.getAllByRole("button", { name: "切换完成" })[1];
+    fireEvent.click(box());
+    await waitFor(() => expect(s.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    fireEvent.click(box());                                             // the queue answers undefined at once: dropped
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(marks(container)[1]).toBe("[x]");
+  });
+  it("re-check LOW: a dropped tap in between does not take the first tap's fast revert away", async () => {
+    const s = plServer();
+    const { container } = page();
+    await waitFor(() => expect(rows(container)).toHaveLength(3));
+    let fail!: () => void;
+    s.failNext((m) => (m === "PATCH" ? new Promise<Response>((r) => { fail = () => r(ok({ error: "boom" }, 500)); }) : null));
+    const box = () => screen.getAllByRole("button", { name: "切换完成" })[1];
+    fireEvent.click(box());
+    await waitFor(() => expect(s.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+    fireEvent.click(box());                                             // dropped by the queue (not the tick's owner)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(marks(container)[1]).toBe("[x]");
+    fail();
+    await waitFor(() => expect(marks(container)[1]).toBe("[ ]"), { timeout: 2000 });
   });
 });

@@ -8,12 +8,13 @@ import { useHoverTask } from "../../../ui/hover";
 import { Led } from "../../../ui/Led";
 import { BADGE_H, TaskBadge } from "../../../ui/TaskBadge";
 import { taskCode } from "../../now/format";
-import { day5, weekdayOf } from "../viz/day";
+import { day5, dowSun } from "../viz/day";
 import { stepDay, type DaySession } from "../viz/dayview";
 import { hm, hmin } from "../viz/fmt";
 import { tokensOf } from "../viz/headlines";
 import { tv } from "../viz/strings";
 import type { DayAgg } from "../viz/wall";
+import { TipK } from "../../../ui/Tip";
 
 /** Tip header lead (B3 e1): the S badge + the code as text; nothing for no task. */
 export function TipBadge({ id }: { id: string | null }) {
@@ -22,7 +23,7 @@ export function TipBadge({ id }: { id: string | null }) {
 }
 
 /** "9/21 一" */
-export const dayLabel = (lang: Parameters<typeof t>[0], date: string) => `${mdOf(date)} ${t(lang, `tl.dow.${weekdayOf(date) + 1}` as StrKey)}`;
+export const dayLabel = (lang: Parameters<typeof t>[0], date: string) => `${mdOf(date)} ${t(lang, `tl.dow.${dowSun(date) || 7}` as StrKey)}`;
 
 /** The opened day's keys (并行编队, 大圆表盘) — buttons, so the day is picked from the keyboard too: ◀ ▶ to the
  *  nearest day with sessions, 峰值日, and 今天 where given (`today` null = not in the range, disabled). */
@@ -66,7 +67,7 @@ export function SessionTip({ o, title, cost, whole = false }: { o: DaySession; t
         <TipBadge id={s.task_id} />
         <span>{s.task_id ? title ?? s.task_id : t(lang, "tl.unlinked")}</span>
       </div>
-      <div className="m">{main}</div>
+      <TipK>{main}</TipK>
       <div className="s"><span>{s.summary}</span>{s.summary ? " · " : ""}{s.machine} · {s.agent}</div>
     </>
   );

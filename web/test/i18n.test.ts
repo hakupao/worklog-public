@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { STRINGS } from "../src/i18n/strings";
 import { glyphOf, htmlLang, t } from "../src/i18n/t";
 import { fmtClock, fmtDate, fmtHm, fmtMoney } from "../src/i18n/format";
-import { INK_FX_OPTIONS, LED_FX_OPTIONS, WORLD_FX_OPTIONS } from "../src/prefs/types";
+import { WORLD_FX_OPTIONS } from "../src/prefs/types";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -12,11 +12,19 @@ describe("strings table", () => {
       (["zh", "ja", "en"] as const).filter((l) => !(v as Record<string, string>)[l]?.trim()).map((l) => `${k}.${l}`));
     expect(missing).toEqual([]);
   });
-  it("has a name for every effect the settings page offers", () => {
-    const led = new Set(Object.values(LED_FX_OPTIONS).flat()), ink = new Set(Object.values(INK_FX_OPTIONS).flat());
-    for (const f of led) expect(STRINGS).toHaveProperty(`fx.${f}`);
-    for (const f of ink) expect(STRINGS).toHaveProperty(`ofx.${f}`);
-    for (const f of WORLD_FX_OPTIONS) expect(STRINGS).toHaveProperty(`wfx.${f}`);
+  it("has a name for every world switch the settings page offers, and only for those (快扫 / 墨聚合)", () => {
+    expect(WORLD_FX_OPTIONS).toEqual(["scan", "ink"]);
+    for (const f of WORLD_FX_OPTIONS) for (const l of ["zh", "ja", "en"] as const)
+      expect((STRINGS as Record<string, Record<string, string>>)[`wfx.${f}`]?.[l]?.trim(), `wfx.${f}.${l}`).toBeTruthy();
+    expect(Object.keys(STRINGS).filter((k) => k.startsWith("wfx."))).toEqual(["wfx.scan", "wfx.ink"]);
+    expect([STRINGS["wfx.scan"], STRINGS["wfx.ink"]]).toEqual([
+      { zh: "快扫", ja: "クイックスキャン", en: "Quick scan" }, { zh: "墨聚合", ja: "インク集合", en: "Ink gather" }]);
+  });
+  it("the board / ink effect menus are gone (motion §10); the 动效 group and switch exist in all three languages", () => {
+    expect(Object.keys(STRINGS).filter((k) => /^(fx|ofx|settings\.fx|settings\.ofx)\./.test(k))).toEqual([]);
+    for (const k of ["settings.group.motion", "settings.anim.name", "settings.anim.desc", "anim.on", "anim.off"])
+      for (const l of ["zh", "ja", "en"] as const) expect((STRINGS as Record<string, Record<string, string>>)[k]?.[l]?.trim(), `${k}.${l}`).toBeTruthy();
+    expect(STRINGS["settings.group.omote" as keyof typeof STRINGS]).toEqual({ zh: "表世界", ja: "表", en: "Front" });
   });
 });
 

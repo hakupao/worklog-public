@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hakupao/worklog/collector/internal/claudecode"
 	"github.com/hakupao/worklog/collector/internal/harvest"
 	"github.com/hakupao/worklog/collector/internal/testkit"
 )
@@ -441,5 +442,35 @@ func TestCLIPrintsFallbackCount(t *testing.T) {
 	code, out, _ := w.run(append([]string{"harvest"}, emptyRoots(t)...)...)
 	if code != 0 || !contains(out, "fallback=0") {
 		t.Fatalf("exit %d, stdout %q", code, out)
+	}
+}
+
+// --antigravity-root is one of the given roots: alone, it drops the Claude and Codex defaults (the
+// log under the default Claude root is not read); with no root given, every default is read, and a
+// machine without Antigravity prints nothing about it.
+func TestAntigravityRootAloneDropsTheOtherDefaults(t *testing.T) {
+	w, _ := apiWorld(t)
+	src, log := writeLog(t, w)
+	rel, err := filepath.Rel(src, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := filepath.Join(claudecode.DefaultRoot(w.userHome), rel)
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, def, string(data))
+	mt := fixedNow.Add(-time.Hour)
+	if err := os.Chtimes(def, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := w.run("harvest", "--antigravity-root", t.TempDir())
+	if code != 0 || out != "new=0 updated=0 parked=0 skipped=0 fallback=0, unassigned=0\n" || errOut != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, out, errOut = w.run("harvest")
+	if code != 0 || out != "new=1 updated=0 parked=0 skipped=0 fallback=0, unassigned=0\n" || errOut != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }

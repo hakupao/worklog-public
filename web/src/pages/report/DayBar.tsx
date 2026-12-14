@@ -10,6 +10,6 @@ export function DayBar({ frac, rows = 2 }: { frac: number; rows?: number }) {
   const ref = useCanvas((x, w, h, offX, offY) => {
     if (world === "omote") drawDayBarOmote(x, frac, { w, h }, rows);
     else drawDayBarUra(x, frac, C.AMBER, { w, h, offX, offY }, rows);
-  }, [frac, rows, world]);
+  }, [frac, rows, world], undefined, { enter: true, dataDeps: [frac] });
   return <canvas ref={ref} className="db" aria-hidden="true" />;
 }

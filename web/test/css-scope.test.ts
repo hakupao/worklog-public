@@ -4,6 +4,15 @@ import { describe, expect, it } from "vitest";
 const raw = readFileSync("src/styles/v2.css", "utf8");
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@[^{;]+\{/g, "}");
 
+describe("ov.css", () => {
+  it("scopes every selector under html.v2 / html.m", () => {
+    const ov = readFileSync("src/styles/ov.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@[^{;]+\{/g, "}");
+    const bad: string[] = []; const re = /(^|})\s*([^{}@]+)\{/g; let m: RegExpExecArray | null;
+    while ((m = re.exec(ov))) for (const sel of m[2].split(/,(?![^(]*\))/)) { const s = sel.trim(); if (s && !/^(html\.v2|html\.m|from|to|\d+%)/.test(s)) bad.push(s); }
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("v2.css", () => {
   it("scopes every selector under html.v2", () => {
     const bad: string[] = []; const re = /(^|})\s*([^{}@]+)\{/g; let m: RegExpExecArray | null;
@@ -24,20 +33,11 @@ describe("v2.css", () => {
     expect(raw).not.toContain("#hDate");
     expect(raw.match(/html\.v2 \.v2-hd \.grow\{/g)).toHaveLength(1);
   });
-  it("the 表 preview ink undoes the 里 visually-hidden twin rule and keeps the swap clip after it", () => {
-    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2].replace(/\s+/g, "") }));
-    const at = (sel: string) => rules.findIndex((r) => r.sel === sel);
-    const pvo = rules[at("html.v2 .pvo .ink")];
-    for (const d of ["width:auto", "height:auto", "margin:0", "overflow:visible", "clip:auto", "clip-path:none"]) expect(pvo.body).toContain(d);
-    const sw = at("html.v2 .pvo .ink.swapping");
-    expect(sw).toBeGreaterThan(at("html.v2 .pvo .ink"));
-    expect(rules[sw].body).toContain("clip-path:inset(-1px-100vw-1px-100vw)");
-  });
   it("表: the 案件 page's / drawer's 完了 lamp is the flat #c4cbd4, not the warm 里 lamp that outranks the global 表 rule", () => {
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2].replace(/\s+/g, "") }));
     const at = (sel: string) => rules.findIndex((r) => r.sel === sel);
-    const ura = at("html.v2 .tk .lamp.dim,html.v2 .v2-drawer .lamp.dim");
-    const omote = at("html.v2[data-world=omote] .tk .lamp.dim,html.v2[data-world=omote] .v2-drawer .lamp.dim");
+    const ura = at("html.v2 .tk .lamp.dim,html.v2 .ov-drawer .lamp.dim");
+    const omote = at("html.v2[data-world=omote] .tk .lamp.dim,html.v2[data-world=omote] .ov-drawer .lamp.dim");
     expect(ura).toBeGreaterThan(-1);
     expect(omote).toBeGreaterThan(ura);
     expect(rules[omote].body).toBe("background:#c4cbd4;box-shadow:none");
@@ -49,8 +49,13 @@ describe("v2.css", () => {
     expect(m[2]).not.toMatch(/\.trow>:last-child/);
   });
   it("the 计划 drawers' rules stay under .pl-dw: none reaches the timeline / 案件 drawers (sub5 preflight R6)", () => {
-    const sels = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(/,(?![^(]*\))/).map((x) => x.trim()));
-    const plan = /\.(segf|tchip|judge|ev|stale|closedNote|wkline)\b|textarea\.inp|input\.inp|badge\.idle|^html\.v2 \.v2-drawer \.fb\[disabled\]/;
-    expect(sels.filter((x) => x.includes(".v2-drawer") && plan.test(x) && !x.includes(".pl-dw"))).toEqual([]);
+    // drawer content lives in ov.css since overlays Task 4; v2.css keeps no drawer content rule at all
+    expect(raw).not.toContain(".v2-drawer");
+    const ov = readFileSync("src/styles/ov.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const sels = [...ov.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(/,(?![^(]*\))/).map((x) => x.trim()));
+    const plan = /\.(segf|tchip|judge|ev|stale|closedNote|wkline)\b|textarea\.inp|input\.inp|badge\.idle/;
+    const dw = sels.filter((x) => x.includes(".ov-dw") && plan.test(x));
+    expect(dw.length).toBeGreaterThan(0);
+    expect(dw.filter((x) => !x.includes(".pl-dw"))).toEqual([]);
   });
 });

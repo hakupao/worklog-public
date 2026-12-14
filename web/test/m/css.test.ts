@@ -27,6 +27,22 @@ describe("m.css", () => {
     const names = [...raw.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]).sort();
     expect(names).toEqual(["m-blink", "m-fade", "m-spin", "m-up"]);
     expect(raw).not.toMatch(/scale\(/);
-    expect(raw).not.toMatch(/backdrop-filter|text-shadow|--glow|m-backdrop|border-radius:999px/);
+    expect(raw).not.toMatch(/backdrop-filter|--glow|m-backdrop|border-radius:999px/);
+    // D6: 里's glow is allowed on the sheet, but only as the world's own tokens (--ov-*-glow resolve to none in 表), never a literal
+    for (const m of raw.matchAll(/text-shadow:([^;}]+)/g)) expect(m[1]).toMatch(/^var\(--ov-[\w-]*glow\)$/);
+  });
+  it("MP2: the new pressed backgrounds are square, and presses fade only over the duration tokens", () => {
+    const press = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].includes(":active") && m[2].includes("background-color:var(--press)"));
+    expect(press).toHaveLength(1);
+    expect(press[0][1]).toContain(".m-bk");
+    expect(press[0][2]).not.toMatch(/border-radius/);
+    const tr = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].includes(".m-status") && /transition/.test(m[2]));
+    expect(tr.length).toBeGreaterThanOrEqual(2);                       // the fade and the faster :active
+    for (const m of tr) expect(m[2]).toMatch(/^transition(-duration)?:(background-color )?var\(--d-(quick|tap)\)( var\(--ease-out\))?$/);
+  });
+  it("MP2: the static pressed blocks are made transparent after the rules they override (same specificity)", () => {
+    const after = (late: string, early: string) => { expect(raw.indexOf(early)).toBeGreaterThan(-1); expect(raw.indexOf(late)).toBeGreaterThan(raw.indexOf(early)); };
+    after("html.m .m-sheet .m-seg>button[aria-pressed=true]{background:transparent}", "html.m .m-sheet .m-seg>button[aria-pressed=true]{background:var(--ov-p-bg)");
+    after("html.m .m-seg>button[aria-pressed=true]{background:transparent", "html.m .m-seg>button[aria-pressed=true]{background:var(--seg-on)");
   });
 });

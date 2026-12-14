@@ -7,38 +7,46 @@ import { rec } from "./canvas-rec";
 import { fakeSil } from "./fake-sil";
 import { VIZ } from "./viz-fixture";
 
-const streamOf = (from = VIZ.range.from, to = VIZ.range.to) => {
-  const prep = prepare({ ...VIZ, range: { from, to } });
+const streamOf = (from = VIZ.range.from, to = VIZ.range.to, d = VIZ) => {
+  const prep = prepare({ ...d, range: { from, to } });
   return deriveStream(prep, perDay(prep));
 };
+/** The fixture with X moved from Sunday 9/20 to Saturday 9/19, so T3 has a week (W38) of its own. */
+const sat = (t: string) => t.replace("2026-09-20T", "2026-09-19T");
+const SAT_X = { ...VIZ, sessions: VIZ.sessions.map((s) => (s.id === "X" ? { ...s, started_at: sat(s.started_at), ended_at: sat(s.ended_at), intervals: s.intervals.map(([a, b]) => [sat(a), sat(b)] as [string, string]) } : s)) };
+const satOf = () => streamOf("2026-09-16", "2026-09-29", SAT_X);
 const noGlyph = () => ({ w: 0, h: 8, on: new Uint8Array(0) });
 
 describe("deriveStream — weekly wall clock per task, split evenly (U17)", () => {
-  it("the fixture: one week W39 (cut: only Mon / Tue in range); T1 135, T2 195, unlinked 120 — sums to the week's wall clock 450", () => {
+  it("the fixture: one week W39 (from Sunday 9/20; cut: only Mon / Tue in range); T1 135, T2 195, unlinked 120 — sums to the week's wall clock 450", () => {
     const st = streamOf();
-    expect(st.weeks.map((w) => [w.label, w.mon, w.cut, w.union])).toEqual([["W39", "2026-09-21", true, 450]]);
+    expect(st.weeks.map((w) => [w.label, w.start, w.cut, w.union])).toEqual([["W39", "2026-09-20", true, 450]]);
     expect(Object.fromEntries(st.weeks[0].by)).toEqual({ T1: 135, T2: 195, "": 120 });
     expect(Object.fromEntries(st.totals)).toEqual({ T1: 135, T2: 195, "": 120 });
     expect(st.max).toBe(450);
   });
 
-  it("weeks are the Monday weeks of the 5:00 days: E's 04:00–05:00 on 9/22 belongs to Monday's day; a week the range cuts is marked", () => {
+  it("weeks are the Sunday weeks of the 5:00 days: X on Sunday 9/20 opens W39; E's 04:00–05:00 on 9/22 belongs to Monday's day; a week the range cuts is marked", () => {
     const st = streamOf("2026-09-16", "2026-09-29");
-    expect(st.weeks.map((w) => [w.label, w.cut, w.union])).toEqual([["W38", true, 60], ["W39", false, 450], ["W40", true, 0]]);
-    expect(Object.fromEntries(st.weeks[0].by)).toEqual({ T3: 60 });
+    expect(st.weeks.map((w) => [w.label, w.start, w.cut, w.union])).toEqual([["W38", "2026-09-13", true, 0], ["W39", "2026-09-20", false, 510], ["W40", "2026-09-27", true, 0]]);
+    expect(st.weeks[0].by.size).toBe(0);
+    expect(Object.fromEntries(st.weeks[1].by)).toEqual({ T1: 135, T2: 195, "": 120, T3: 60 });
     expect(st.weeks[2].by.size).toBe(0);
   });
 
   it("order (lab s3): by centre of mass in time, each to the lighter side; top reversed then bottom", () => {
-    // totals T2 195, T1 135, "" 120, T3 60; T3 sits in W38 (index 0), the rest in W39 → T3, T2, T1, "";
-    // T3 top (60) · T2 bottom (195) · T1 top (195) · "" top (315 vs 195 — ties go top) → ["", T1, T3] reversed + [T2]
-    expect(streamOf("2026-09-16", "2026-09-29").order).toEqual(["", "T1", "T3", "T2"]);
+    // X moved to Saturday 9/19 (W38): totals T2 195, T1 135, "" 120, T3 60; T3 sits in W38 (index 0), the rest in
+    // W39 → T3, T2, T1, ""; T3 top (60) · T2 bottom (195) · T1 top (195) · "" top (315 vs 195 — ties go top)
+    // → ["", T1, T3] reversed + [T2]
+    expect(satOf().order).toEqual(["", "T1", "T3", "T2"]);
+    // with X on its real Sunday every task sits in W39: all centres equal, so by total → T3 top over T1, "" below
+    expect(streamOf("2026-09-16", "2026-09-29").order).toEqual(["T3", "T2", "T1", ""]);
     // one week: all centres equal, so by total: T2 top, T1 bottom, "" bottom
     expect(streamOf().order).toEqual(["T2", "T1", ""]);
   });
 
   it("streamStack: stacked about the centre line in order; smoothstep between weeks", () => {
-    const st = streamOf("2026-09-16", "2026-09-29");
+    const st = satOf();                                               // X on Saturday: T3 alone in W38
     expect(streamStack(st, 1)).toEqual([
       { key: "", v: 120, y0: -225, y1: -105 }, { key: "T1", v: 135, y0: -105, y1: 30 },
       { key: "T3", v: 0, y0: 30, y1: 30 }, { key: "T2", v: 195, y0: 30, y1: 225 },
@@ -58,7 +66,7 @@ describe("deriveStream — weekly wall clock per task, split evenly (U17)", () =
 
 describe("drawStream", () => {
   it("表: one filled band per task in its line colour inked; a hovered task keeps .88, the others .3 of that (R5: both worlds dim to .3); week labels, a cut one dim", () => {
-    const st = streamOf("2026-09-16", "2026-09-29"), r = rec();
+    const st = satOf(), r = rec();
     const font = () => "11px sans";
     const g = drawStreamOmote(r.ctx, st, "T1", { w: 600, h: STREAM_HEIGHT }, font);
     const fills = r.calls.filter((c) => c.op === "fill");
@@ -74,7 +82,7 @@ describe("drawStream", () => {
   });
 
   it("表: a band is drawn only where it has thickness (tapering to one zero column at each end) — no outline left along a zero-thick stretch", () => {
-    const st = streamOf("2026-09-16", "2026-09-29"), r = rec();
+    const st = satOf(), r = rec();
     const g = drawStreamOmote(r.ctx, st, null, { w: 600, h: STREAM_HEIGHT }, () => "11px sans");
     // each path: lineTo points along the top edge, then back along the bottom edge
     const paths: { x: number; y: number }[][] = [], closed = new Set<{ x: number; y: number }[]>();
@@ -142,11 +150,11 @@ describe("B3b archetype B — stream in-band silhouettes", () => {
 });
 
 describe("B3b archetype C (G3 c3) — stream bright edge (表) and capsule start (里)", () => {
-  type W = { label: string; mon: string; cut: boolean; union: number; by: Map<string, number> };
+  type W = { label: string; start: string; cut: boolean; union: number; by: Map<string, number> };
   /** A hand-built stream: `vals[key]` = minutes per week. */
   const mk = (vals: Record<string, number[]>, max: number): Stream => {
     const keys = Object.keys(vals), n = vals[keys[0]].length;
-    const weeks: W[] = Array.from({ length: n }, (_, i) => ({ label: `W${i + 1}`, mon: "2026-09-21", cut: false, union: max, by: new Map(keys.map((k) => [k, vals[k][i]])) }));
+    const weeks: W[] = Array.from({ length: n }, (_, i) => ({ label: `W${i + 1}`, start: "2026-09-21", cut: false, union: max, by: new Map(keys.map((k) => [k, vals[k][i]])) }));
     return { weeks, order: keys, totals: new Map(keys.map((k) => [k, vals[k].reduce((a, v) => a + v, 0)])), max };
   };
   const edge = (k: string) => mix(inkOf(lineColor(k || null)), "#ffffff", 0.55);

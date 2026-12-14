@@ -2,6 +2,7 @@ import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { makeCalendar } from "../../cal/calendar";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys } from "../../api/queries";
 import type { DayPlan, Machine, PlanItem, Task } from "../../api/types";
 import { currentWeek, weekOfDate } from "../../lib/jst";
@@ -18,9 +19,9 @@ export interface PlanData {
   items: PlanItem[] | null; itemsError: unknown;
   /** The chosen day's band (its sessions by task); null = the day has no band; undefined = its week is not loaded. */
   band: Band | null | undefined;
-  /** Monday–Friday of the chosen day's week and their day plans (the AI 对账 bars; user ruling U1). */
+  /** Monday–Friday of the chosen day's Sun→Sat week and their day plans (the AI 对账 bars; user ruling U1). */
   histDays: string[]; histPlans: (DayPlan | null | undefined)[];
-  /** Monday–Friday of the current week and their bands (the timetable's week strip = this week, like 案件). */
+  /** Monday–Friday of the current Sun→Sat week and their bands (the timetable's week strip = this week, like 案件). */
   stripDays: string[]; stripBands: (Band | null)[];
   today: string;
   tasks: Task[] | null;
@@ -62,8 +63,8 @@ export function usePlanData(date: string): PlanData {
     histDays, histPlans: hist.map((q) => (q.data === undefined ? undefined : planOf(q.data))),
     stripDays, stripBands: weekBands(curWeek, stripDays),
     today, tasks,
-    refetchDay: () => { void day.refetch(); },
-    refetchItems: () => { void items.refetch(); },
+    refetchDay: () => ownRefetch(() => { void day.refetch(); }),
+    refetchItems: () => ownRefetch(() => { void items.refetch(); }),
   };
 }
 

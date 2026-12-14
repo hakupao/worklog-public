@@ -19,7 +19,7 @@ export interface Headlines {
   longest: { id: string; task: string | null; wall: number; t0: number } | null;
   /** Median start / finish in hours after 05:00 over the `workdays` days with ≥ WORKDAY_MIN; null without any. */
   start: number | null; end: number | null; workdays: number;
-  /** Busiest / quietest weekday (0 = Monday) by average wall clock per day; weekdays the range never reaches ignored. */
+  /** Busiest / quietest weekday (0 = Sunday) by average wall clock per day; weekdays the range never reaches ignored. */
   wd: { best: number; avg: number; low: number; lowAvg: number } | null;
   /** The priced session with the highest cost (sessions whose cost is null never win); null when none is above 0. */
   costly: { id: string; task: string | null; cost: number; t0: number; tokens: number | null } | null;

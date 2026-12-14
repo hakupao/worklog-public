@@ -116,6 +116,47 @@ describe("App → V2App", () => {
     expect(puts).toEqual([]);
   });
 
+  it("a language key on 设置: the [data-lang-fade] text is ghosted for the ripple (DL, 设计 §7.1); 动效 off: none", async () => {
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = () => ({ finished: new Promise<void>(() => {}), cancel() {}, finish() {} });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 300, height: 40, left: 10, top: 10, right: 310, bottom: 50, x: 10, y: 10, toJSON() {} } as DOMRect);
+    try {
+      for (const anim of ["on", "off"] as const) {
+        stub({ ...DEFAULT_PREFS, anim });
+        window.location.hash = "#/v2/settings";
+        const { unmount } = render(<App />);
+        await screen.findByRole("navigation", { name: "页面" }, { timeout: 5000 });
+        // the saved prefs are in (the 动效 key shows the saved choice)
+        await waitFor(() => expect(screen.getByRole("button", { name: anim === "on" ? "开" : "关" })).toHaveAttribute("aria-pressed", "true"));
+        const heads = document.querySelectorAll("h2.grp-h[data-lang-fade]").length;
+        expect(heads).toBeGreaterThan(0);
+        act(() => screen.getAllByRole("button", { name: "日本語" })[0].click());
+        const ghosts = document.querySelectorAll("[data-ghost]").length;
+        if (anim === "on") expect(ghosts).toBeGreaterThanOrEqual(heads);
+        else expect(ghosts).toBe(0);
+        unmount();
+        localStorage.clear();
+      }
+    } finally { delete proto.animate; }
+  });
+
+  it("a language fade that throws: the language still switches, no ghost is left, the error is reported", async () => {
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    proto.animate = () => { throw new Error("animate broke"); };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 300, height: 40, left: 10, top: 10, right: 310, bottom: 50, x: 10, y: 10, toJSON() {} } as DOMRect);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      stub();
+      window.location.hash = "#/v2/settings";
+      render(<App />);
+      await screen.findByRole("navigation", { name: "页面" }, { timeout: 5000 });
+      act(() => screen.getAllByRole("button", { name: "日本語" })[0].click());
+      await waitFor(() => expect(document.documentElement.lang).toBe("ja"));
+      expect(document.querySelectorAll("[data-ghost]")).toHaveLength(0);
+      expect(err.mock.calls.some((c) => String(c[1] ?? c[0]).includes("animate broke"))).toBe(true);
+    } finally { delete proto.animate; }
+  });
+
   it("an old-UI address followed from inside v2 lands on its v2 page", async () => {
     stub();
     window.location.hash = "#/v2/settings";
@@ -149,14 +190,30 @@ describe("App → V2App", () => {
     Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() }, configurable: true });
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    // W3 runs inside a view transition (without one it switches directly); its update callback runs only when the
+    // test says, so the toggle is held mid-flight
+    let runCb!: () => void;
+    const doc = document as unknown as { startViewTransition?: unknown }, html = document.documentElement as unknown as { animate?: unknown };
+    doc.startViewTransition = (cb: () => Promise<void>) => {
+      const done = new Promise<void>((r) => { runCb = r; }).then(cb);
+      return { ready: done, finished: done, updateCallbackDone: done };
+    };
+    html.animate = () => ({});
     const changes: string[] = [];
     const on = (e: Event) => changes.push((e as CustomEvent).detail);
     document.addEventListener("worldchange", on);
     await act(async () => { screen.getByRole("button", { name: "切换表世界 / 里世界（W）" }).click(); });
     expect(window.location.hash).toBe("#/v2/settings");   // the override is gone ...
     expect(isWorldBusy()).toBe(true);                     // ... the toggle is mid-flight ...
-    expect(changes).toEqual([]);                          // ... and nothing applied the world before ink's own frame
-    for (let i = 0; i < 400 && isWorldBusy(); i++) await act(async () => { frames.splice(0).forEach((f) => f(performance.now() + 5000)); });
+    expect(changes).toEqual([]);                          // ... and nothing applied the world before ink's own callback
+    let ran = false;
+    for (let i = 0; i < 400 && isWorldBusy(); i++) await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));         // worldSettle's macrotask
+      if (runCb && !ran) { expect(changes).toEqual([]); ran = true; runCb(); }   // still nothing before the callback
+      frames.splice(0).forEach((f) => f(performance.now() + 5000));
+    });
+    expect(ran).toBe(true);
+    delete doc.startViewTransition; delete html.animate;
     document.removeEventListener("worldchange", on);
     expect(isWorldBusy()).toBe(false);
     expect(changes).toEqual(["ura"]);                     // ink applied it once

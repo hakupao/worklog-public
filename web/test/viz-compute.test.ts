@@ -53,18 +53,21 @@ describe("deriveCompute (lab s7)", () => {
       ...VIZ, range: { from: "2026-09-16", to: "2026-09-29" },
       sessions: [...VIZ.sessions, {
         ...VIZ.sessions[1], id: "Y", agent: "claude-code", cost_usd: 4, cost_partial: false, tokens: { "claude-opus-5": kinds(1000) }, subagent_tokens: null,
-        // Sunday 9/27 23:00 – Monday 9/28 06:00 JST: mostly W40, but starts in W39
-        intervals: [[new Date(jst("2026-09-27T23:00")).toISOString(), new Date(jst("2026-09-28T06:00")).toISOString()]],
+        // Saturday 9/26 23:00 – Sunday 9/27 06:00 JST: 9/26's 5:00 day (W39) to 05:00, then 9/27's (W40)
+        intervals: [[new Date(jst("2026-09-26T23:00")).toISOString(), new Date(jst("2026-09-27T06:00")).toISOString()]],
       }],
     };
     const c = of(span);
-    expect(c.weeks.map((w) => [w.label, w.tok, w.cost, w.union])).toEqual([["W38", 1200, 0.1, 60], ["W39", 416000, 15.5, 450 + 360], ["W40", 0, 0, 60]]);
+    // X (Sunday 9/20) is W39's now: W38 has nothing
+    expect(c.weeks.map((w) => [w.label, w.tok, w.union])).toEqual([["W38", 0, 0], ["W39", 1200 + 416000, 60 + 450 + 360], ["W40", 0, 60]]);
+    expect(c.weeks.map((w) => w.cost)).toEqual([0, expect.closeTo(15.6, 9), 0]);
     expect(c.weeks[0].partial).toBe(false);
+    expect(c.weeks[0].perHour).toBeNull();
     expect(c.weeks[2].perHour).toBe(0);
     // F3: each week's tokens by model family, most first; they add up to the week's tokens
-    expect(c.weeks.map((w) => w.families)).toEqual([[["Opus", 1200]], [["Opus", 378000], ["GPT", 26000], ["Sonnet", 12000]], []]);
+    expect(c.weeks.map((w) => w.families)).toEqual([[], [["Opus", 1200 + 378000], ["GPT", 26000], ["Sonnet", 12000]], []]);
     for (const w of c.weeks) expect(w.families.reduce((m, [, n]) => m + n, 0)).toBe(w.tok);
-    const empty = cOf("2026-10-05", "2026-10-11");
+    const empty = cOf("2026-10-04", "2026-10-10");
     expect(empty.weeks.map((w) => [w.tok, w.perHour])).toEqual([[0, null]]);
     expect([empty.tok, empty.perHour, empty.unit, empty.rows]).toEqual([0, null, 1, 1]);
   });
@@ -76,11 +79,11 @@ describe("deriveCompute (lab s7)", () => {
 
 describe("drawCompute", () => {
   it("表: four stacked kinds per week (output at least 2px), cost above, the week, $/h under it; computeAt by column", () => {
-    const c = cOf("2026-09-14", "2026-09-27"), r = rec();
+    const c = cOf("2026-09-13", "2026-09-26"), r = rec();
     const g = drawComputeOmote(r.ctx, c, { w: 600, h: computeHeight(c.rows) }, font);
     expect(r.calls.filter((x) => x.op === "fillRect")).toHaveLength(8);
     const t = r.calls.filter((x) => x.op === "fillText").map((x) => String(x.args[0]));
-    expect(t).toEqual(["$0", "W38", "$0/h", "$12", "W39", "$2/h"]);
+    expect(t).toEqual(["W38", "$12", "W39", "$1/h"]);                // W38 (9/13–9/19) has no tokens: no cost, no $/h; W39 $11.60 over 8.5h
     expect(g.n).toBe(2);
     expect(computeAt(g, g.x0 + g.cw * 1.5)).toBe(1);
     expect(computeAt(g, g.x0 - 1)).toBeNull();
@@ -95,25 +98,25 @@ describe("drawCompute", () => {
     expect(lit.slice(-4).map((x) => x.fill)).toEqual(["#ffffff", "#ffffff", "#ffffff", "#ffffff"]);
   });
 
-  it("narrow: twelve weeks in 200px make 3-dot columns — the unit steps up until W39 fits the canvas's 13 rows; nothing drawn above the top", () => {
-    const c = cOf("2026-07-06", "2026-09-27"), h = computeHeight(c.rows);
-    expect([c.weeks.length, c.unit, c.rows]).toEqual([12, 2000, 13]);
+  it("narrow: twelve weeks in 200px make 3-dot columns — the unit steps up until W39 (X's Sunday included) fits the canvas's 14 rows; nothing drawn above the top", () => {
+    const c = cOf("2026-07-05", "2026-09-26"), h = computeHeight(c.rows);
+    expect([c.weeks.length, c.unit, c.rows]).toEqual([12, 2000, 14]);
     const f = fitCompute(c, 3);
-    expect(f.unit).toBe(20000);                                     // 10000: 38 + 2 + 1 + 1 = 42 dots, 14 rows of 3; 20000: 22
-    expect(f.counts[11].reduce((m, k) => m + k, 0)).toBeLessThanOrEqual(3 * 13);
+    expect(f.unit).toBe(10000);                                     // 5000: 77 + 4 + 2 + 2 = 85 dots; 10000: 38 + 2 + 1 + 1 = 42, 14 rows of 3
+    expect(f.counts[11].reduce((m, k) => m + k, 0)).toBeLessThanOrEqual(3 * 14);
     expect(fitCompute(c, 16)).toEqual({ unit: 2000, counts: c.weeks.map((w) => w.counts) });   // full width: the derived unit
     const u = rec(), g = drawComputeUra(u.ctx, c, { w: dotsPx(200), h: dotsPx(h), offX: 0, offY: 0 }, "zh", noGlyph);   // 66 dots, as 200px of 表
     const lit = u.calls.filter((x) => x.op === "fill" && x.fill.startsWith("#"));
-    expect(g.unit).toBe(20000);
+    expect(g.unit).toBe(10000);
     expect(lit).toHaveLength(f.counts.flat().reduce((m, k) => m + k, 0));   // every dot drawn, none dropped off the top
     expect(Math.min(...u.calls.filter((x) => x.op === "arc").map((x) => x.args[1] as number))).toBeGreaterThan(0);
     const o = rec(), go = drawComputeOmote(o.ctx, c, { w: 200, h }, font);
-    expect(go.unit).toBe(20000);
+    expect(go.unit).toBe(10000);
     expect(Math.min(...o.calls.filter((x) => x.op === "fillRect").map((x) => x.args[1] as number))).toBeGreaterThanOrEqual(0);
   });
 
   it("labels that do not fit a column (P2: twelve weeks' $388$559$603 ran together) go on every other week — or every third …", () => {
-    const c = cOf("2026-07-06", "2026-09-27");
+    const c = cOf("2026-07-05", "2026-09-26");
     c.weeks.forEach((w) => { w.tok = 1; w.cost = 388; w.perHour = 34; });
     // a stand-in pixel font: 5 dots a character, one row high, every dot lit — a label is a run of dots on its row
     const ura = (w: number) => {

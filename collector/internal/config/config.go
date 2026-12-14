@@ -42,8 +42,11 @@ func (c *Config) StatePath() string { return filepath.Join(c.Home, "harvest_stat
 
 // CollectorStatePath, LockPath and TiersLogPath are the tiered harvest's files, beside StatePath.
 func (c *Config) CollectorStatePath() string { return filepath.Join(c.Home, "collector_state.json") }
-func (c *Config) LockPath() string           { return filepath.Join(c.Home, "harvest.lock") }
-func (c *Config) TiersLogPath() string       { return filepath.Join(c.Home, "tiers.jsonl") }
+func (c *Config) WorktreeRootsPath() string {
+	return filepath.Join(c.Home, "worktree_roots.json")
+}
+func (c *Config) LockPath() string     { return filepath.Join(c.Home, "harvest.lock") }
+func (c *Config) TiersLogPath() string { return filepath.Join(c.Home, "tiers.jsonl") }
 
 const defaultExcludePrompt = "Review this change for security vulnerabilities"
 

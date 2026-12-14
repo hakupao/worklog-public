@@ -1,11 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DayNav } from "../../src/m/ui/DayNav";
+import { Seg } from "../../src/m/ui/Seg";
 import { Sheet } from "../../src/m/ui/Sheet";
 import { Empty, ErrorState, Loading } from "../../src/m/ui/State";
 import { useSwipe } from "../../src/m/ui/swipe";
+import { DUR, EASE, osReduced, setReducedSource } from "../../src/motion/tokens";
 import { V2TestProvider } from "../helpers";
+import { installAnim, uninstallAnim } from "./anim-env";
 
 function Host({ onClose = () => {} }: { onClose?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -78,7 +81,7 @@ describe("Sheet", () => {
 describe("State", () => {
   it("loading, error with retry, empty", () => {
     const retry = vi.fn();
-    const { container } = render(<V2TestProvider><Loading rows={2} /><ErrorState onRetry={retry} /><Empty>空</Empty></V2TestProvider>);
+    const { container } = render(<V2TestProvider><Loading rows={2} /><ErrorState error={new Error("x")} onRetry={retry} /><Empty>空</Empty></V2TestProvider>);
     expect(container.querySelectorAll(".m-skel-row")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "重新载入" }));
     expect(retry).toHaveBeenCalled();
@@ -117,5 +120,138 @@ describe("useSwipe", () => {
     render(<Body onSwipe={h} />);
     swipe(screen.getByTestId("sheet"));
     expect(h).not.toHaveBeenCalled();
+  });
+});
+
+describe("Seg thumb (MP2)", () => {
+  /** Every button of a group is W px wide, side by side; the thumb's box is left alone. */
+  let W = 100;
+  function boxes() {
+    const idx = (el: HTMLElement) => [...el.parentElement!.querySelectorAll(":scope>button")].indexOf(el);
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { return this.matches("button") ? 2 + idx(this) * W : 0; });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return this.matches("button") ? W : this.matches(".m-seg") ? 3 * W + 4 : 0; });
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(2);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+  }
+  const OPTS: ["a" | "b" | "c", string][] = [["a", "甲"], ["b", "乙"], ["c", "丙"]];
+  const seg = (v: "a" | "b" | "c", label = "组", remember = false) => <Seg label={label} value={v} options={OPTS} onChange={() => {}} remember={remember} />;
+  const animSpy = () => vi.spyOn(Element.prototype, "animate");
+  /** A ResizeObserver as a browser's: it reports once right after observe() (before the first paint), then on demand. */
+  function ro(gone = () => {}) {
+    const cbs: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(private cb: () => void) { cbs.push(cb); } observe() { this.cb(); } disconnect() { gone(); } });
+    return () => act(() => { cbs.forEach((f) => f()); });
+  }
+  const thumb = () => document.querySelector<HTMLElement>(".m-seg>.m-seg-thumb")!;
+  const thumbCalls = (spy: ReturnType<typeof animSpy>) => spy.mock.calls.filter((_, i) => spy.mock.contexts[i] === thumb());
+  afterEach(() => { W = 100; uninstallAnim(); setReducedSource(osReduced); });
+
+  it("first render: the thumb sits on the pressed button, not animated; a change slides it once over DUR.base", () => {
+    installAnim(); boxes();
+    const spy = animSpy();
+    const { rerender } = render(seg("b"));
+    expect(thumb()).toHaveAttribute("aria-hidden", "true");
+    expect(thumb().style.left).toBe("102px");
+    expect(thumb().style.width).toBe("100px");
+    expect(thumbCalls(spy)).toHaveLength(0);
+    rerender(seg("c"));
+    expect(thumb().style.left).toBe("202px");
+    const calls = thumbCalls(spy);
+    expect(calls).toHaveLength(1);
+    expect((calls[0][0] as Keyframe[])[0].transform).toBe("translateX(-100px)");
+    expect(calls[0][1]).toMatchObject({ duration: DUR.base, easing: EASE.out });
+  });
+
+  it("remember (统计's range, remounted with its page): slides from the old segment", () => {
+    installAnim(); boxes();
+    const first = render(seg("a", "范围", true));
+    first.unmount();
+    const spy = vi.spyOn(Element.prototype, "animate");
+    render(seg("c", "范围", true));
+    const calls = thumbCalls(spy);
+    expect(calls).toHaveLength(1);
+    expect((calls[0][0] as Keyframe[])[0].transform).toBe("translateX(-200px)");
+  });
+
+  it("another control with the same label but other options (案件's 状态 filter, the plan sheet's 状态): no slide on its first render", () => {
+    installAnim(); boxes();
+    render(seg("a", "状态")).unmount();
+    const spy = animSpy();
+    render(<Seg label="状态" value="z" options={[["x", "X"], ["y", "Y"], ["z", "Z"]]} onChange={() => {}} />);
+    expect(thumb().style.left).toBe("202px");
+    expect(thumbCalls(spy)).toHaveLength(0);
+  });
+
+  it("review L1: without remember, a remount (a plan sheet per item, a tab come back to) never slides on its first render", () => {
+    installAnim(); boxes();
+    render(seg("a", "状态")).unmount();
+    const spy = animSpy();
+    const { rerender } = render(seg("c", "状态"));
+    expect(thumb().style.left).toBe("202px");
+    expect(thumbCalls(spy)).toHaveLength(0);
+    rerender(seg("b", "状态"));                                          // the same instance still slides
+    expect(thumbCalls(spy)).toHaveLength(1);
+  });
+
+  it("review L3: a resize while the thumb slides finishes the slide before re-placing it", () => {
+    installAnim(); boxes();
+    const report = ro();
+    const { rerender } = render(seg("a"));
+    rerender(seg("c"));
+    const slide = thumb().getAnimations()[0];
+    expect(slide).toBeDefined();
+    report();                                                           // a report with no size change: the slide goes on
+    expect(slide.playState).toBe("running");
+    W = 90;
+    report();
+    expect(slide.playState).toBe("finished");
+    expect(thumb().getAnimations()).toHaveLength(0);
+    expect(thumb().style.left).toBe("182px");
+  });
+
+  it("re-check MEDIUM: a remember remount's slide survives the observer's first report (no size change)", () => {
+    installAnim(); boxes();
+    ro();
+    render(seg("a", "范围", true)).unmount();
+    render(seg("c", "范围", true));                                     // observe() reports at once, as a browser does
+    const a = thumb().getAnimations();
+    expect(a).toHaveLength(1);
+    expect(a[0].playState).toBe("running");
+  });
+
+  it("anim=off: placed, never animated", () => {
+    installAnim(); boxes();
+    setReducedSource(() => true);
+    const spy = vi.spyOn(Element.prototype, "animate");
+    const { rerender } = render(seg("a"));
+    rerender(seg("b"));
+    expect(thumb().style.left).toBe("102px");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("the group's size changes (window resize, no ResizeObserver): the thumb follows the new box, no animation", () => {
+    installAnim(); boxes();
+    vi.stubGlobal("ResizeObserver", undefined);
+    const spy = vi.spyOn(Element.prototype, "animate");
+    render(seg("b"));
+    W = 80;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(thumb().style.left).toBe("82px");
+    expect(thumb().style.width).toBe("80px");
+    expect(thumbCalls(spy)).toHaveLength(0);
+  });
+
+  it("the group's size changes (ResizeObserver): re-placed on its callback, no animation; disconnected on unmount", () => {
+    installAnim(); boxes();
+    const gone = vi.fn();
+    const report = ro(gone);
+    const spy = vi.spyOn(Element.prototype, "animate");
+    const { unmount } = render(seg("c"));
+    W = 90;
+    report();
+    expect(thumb().style.left).toBe("182px");
+    expect(thumbCalls(spy)).toHaveLength(0);
+    unmount();
+    expect(gone).toHaveBeenCalled();
   });
 });

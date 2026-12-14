@@ -71,7 +71,7 @@ func TestTasksRaisesWhenTheAPIIsUnreachable(t *testing.T) {
 }
 
 // test_unassigned_this_week_reads_the_current_tokyo_week_timeline. Sunday 20:00 UTC is Monday
-// 05:00 in Tokyo, a week later than the UTC calendar says.
+// 05:00 in Tokyo: the Tokyo date decides the week (W42 runs Sun 10/11 .. Sat 10/17).
 func TestUnassignedThisWeekReadsTheCurrentTokyoWeekTimeline(t *testing.T) {
 	f := newFixture(t, reply(200, `{"unassigned": 3, "hidden": 0}`))
 	now := time.Date(2026, 10, 11, 20, 0, 0, 0, time.UTC)
@@ -89,11 +89,12 @@ func TestThisWeek(t *testing.T) {
 		now  time.Time
 		want string
 	}{
-		{time.Date(2026, 10, 11, 14, 59, 59, 0, time.UTC), "2026-W41"},
-		{time.Date(2026, 10, 11, 15, 0, 0, 0, time.UTC), "2026-W42"},
+		{time.Date(2026, 10, 10, 14, 59, 59, 0, time.UTC), "2026-W41"}, // Sat 23:59:59 JST
+		{time.Date(2026, 10, 10, 15, 0, 0, 0, time.UTC), "2026-W42"},   // Sun 00:00 JST
 		{time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "2026-W01"},
 		{time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC), "2026-W53"},
 		{time.Date(2026, 10, 13, 12, 0, 0, 0, time.FixedZone("", 9*3600)), "2026-W42"},
+		{time.Date(2026, 10, 25, 12, 0, 0, 0, time.FixedZone("", 9*3600)), "2026-W44"}, // Sunday noon starts its week
 	} {
 		if got := ThisWeek(c.now); got != c.want {
 			t.Errorf("ThisWeek(%v) = %s, want %s", c.now, got, c.want)

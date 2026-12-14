@@ -13,7 +13,7 @@ export function t(lang: Lang, key: StrKey, vars: Record<string, string | number>
 }
 
 /** A count with its unit (`tk.u.*`): the `.one` key for 1, `.other` otherwise. */
-export const tn = (lang: Lang, unit: "tk.u.sess" | "tk.u.note" | "tk.u.plan", n: number): string =>
+export const tn = (lang: Lang, unit: "tk.u.sess" | "tk.u.note" | "tk.u.plan" | "lb.task", n: number): string =>
   t(lang, `${unit}.${n === 1 ? "one" : "other"}` as StrKey, { n });
 
 export const htmlLang = (lang: Lang) => (lang === "zh" ? "zh-CN" : lang) as "zh-CN" | "ja" | "en";

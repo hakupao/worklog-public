@@ -7,7 +7,8 @@ import { parseV2Route, readQuery, replaceHash, withQuery } from "../../route";
  *  此刻 or a reload lands on the same view. `day` and `open` are only meaningful inside `week`. */
 export interface TlState {
   week: string;
-  /** The day whose rows are listed; null = the page's default (today in this week, else Monday). */
+  /** The day whose rows are listed; null = the page's default (today in this week, else the first day with
+   *  sessions, else the first band). */
   day: string | null;
   unlinked: boolean;
   hidden: boolean;

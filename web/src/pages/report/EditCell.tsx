@@ -53,7 +53,7 @@ export function EditCell({ grid, row, cell, week, write, display, className }: {
       ariaLabel={cellLabel(grid, row, cell.column)}
       className={cls}
       value={text}
-      type={cell.kind === "date" ? "date" : "text"}
+      date={cell.kind === "date"}
       multiline={cell.kind === "text" && (text.includes("\n") || text.length > 40)}
       onSave={async (draft) => { await write.save(ref, draft, { rethrow: true }).catch(fail); }}
       restore={cell.overridden

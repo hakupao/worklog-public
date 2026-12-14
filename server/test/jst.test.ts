@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, isoWeekOf, jstClock, jstDate, weekRange } from "../src/jst";
+import { addDays, daysBetween, isoWeekOf, jstClock, jstDate, weekDays, weekOf, weekRange } from "../src/jst";
+import table from "./fixtures/sunday-weeks.json";
 
 describe("jst", () => {
   it("2026-W39 is Mon 9/21 .. Sun 9/27, starting at Monday 00:00 JST", () => {
@@ -48,5 +49,29 @@ describe("dashboard date helpers", () => {
   it("reads the Tokyo clock of an instant", () => {
     expect(jstClock("2026-09-20T15:30:00Z")).toEqual({ date: "2026-09-21", weekday: 0, minuteOfDay: 30 });
     expect(jstClock("2026-09-27T13:00:00Z")).toEqual({ date: "2026-09-27", weekday: 6, minuteOfDay: 22 * 60 });
+  });
+});
+
+describe("Sunday-first weeks", () => {
+  for (const row of table) {
+    it(`${row.date} (${row.weekday}) is in ${row.week}`, () => {
+      expect(weekOf(row.date)).toBe(row.week);
+      const w = weekDays(row.week)!;
+      const expected: string[] = [];
+      for (let d = row.sunday; d <= row.saturday; d = addDays(d, 1)) expected.push(d);
+      expect(expected).toHaveLength(7);
+      expect(w.days).toEqual(expected);
+      expect(w.startUnix).toBe(Date.parse(row.sunday + "T00:00:00+09:00") / 1000);
+      expect(w.endUnix - w.startUnix).toBe(7 * 86400);
+    });
+  }
+
+  it("weekDays is null exactly where weekRange is (2025 has no W53)", () => {
+    expect(weekDays("2025-W53")).toBeNull();
+    expect(weekDays("bogus")).toBeNull();
+  });
+
+  it("sits beside weekRange: the Sunday is the ISO Monday minus one day", () => {
+    expect(weekDays("2026-W44")!.days[0]).toBe(addDays(weekRange("2026-W44")!.days[0], -1));
   });
 });

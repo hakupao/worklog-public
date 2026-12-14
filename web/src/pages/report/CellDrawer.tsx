@@ -13,6 +13,7 @@ import { machineLabel } from "../../ui/machine";
 import { lineColor } from "../../ui/palette";
 import { overridePolishId, PolishMark } from "../../ui/PolishMark";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
+import { ActionBar, OvBtn, OvHead } from "../../ui/ov/parts";
 import { taskCode } from "../now/format";
 import { useMinute } from "../now/useNowData";
 import { findCell, type Matrix, type MxCell, type MxEntry, type MxSource } from "./matrix";
@@ -41,7 +42,8 @@ function toValue(kind: Kind, draft: string): string | "" | null {
  *  drawer unmounts then, so the save runs in the unmount cleanup (React fires no blur on unmount) — and only 取消
  *  drops it. Nothing saves on blur, so a click on a button never races a blur (Safari). The writes go through the
  *  page's queue, each decided on the cache when its turn comes. `m` is the matrix of the address's week, or null
- *  while that is not on screen yet. */
+ *  while that is not on screen yet. Overlays B: 日別作業 as the kicker, the row's 案件 as the title, 保存 / 取消 in the
+ *  action bar. */
 export function CellDrawer({ week, at, m, write, onClose }: {
   week: string; at: RpCell; m: Matrix | null; write: ReportWrite; onClose: () => void;
 }) {
@@ -49,27 +51,21 @@ export function CellDrawer({ week, at, m, write, onClose }: {
   const c = m && !m.pending ? findCell(m, at.taskId, at.date) : null;
   const title = c ? m!.rows.find((r) => r.taskId === at.taskId)?.title ?? null : null;
   return (
-    <div className="dw rp-dw" style={{ "--lc": lineColor(at.taskId) } as CSSProperties}>
-      <div className="dw-h">
-        {at.taskId && <TaskBadge id={at.taskId} height={BADGE_H.drawer} />}
-        <span className="tcode">{taskCode(at.taskId)}</span>
-        <span className="dt">{t(lang, "rp.e.date", { d: mdOf(at.date), w: t(lang, `tl.dow.${weekdayOfDate(at.date)}` as StrKey) })}</span>
-        <span className="grow" />
-        <button type="button" className="ib lg2-fill" aria-label={t(lang, "common.close")} onClick={onClose}>✕</button>
-      </div>
-      <div className="dw-b">
-        {c && m
-          ? <Body week={week} c={c} m={m} title={title} write={write} onClose={onClose} />
-          : !m || m.pending
-          ? <p className="mute" role="status">{t(lang, "now.loading")}</p>
-          : <p className="mute" role="status">{t(lang, "rp.e.noCell")}</p>}
-      </div>
+    <div className="dw ov-dw rp-dw" style={{ "--lc": lineColor(at.taskId) } as CSSProperties}>
+      <OvHead kicker={t(lang, "rp.sh.days")} wrap title={c ? title ?? t(lang, "rp.d.un") : undefined} onClose={onClose} />
+      {c && m
+        ? <Body week={week} at={at} c={c} m={m} write={write} onClose={onClose} />
+        : <div className="dw-b">
+            {!m || m.pending
+              ? <p className="mute" role="status">{t(lang, "now.loading")}</p>
+              : <p className="mute" role="status">{t(lang, "rp.e.noCell")}</p>}
+          </div>}
     </div>
   );
 }
 
-function Body({ week, c, m, title, write, onClose }: {
-  week: string; c: MxCell; m: Matrix; title: string | null; write: ReportWrite; onClose: () => void;
+function Body({ week, at, c, m, write, onClose }: {
+  week: string; at: RpCell; c: MxCell; m: Matrix; write: ReportWrite; onClose: () => void;
 }) {
   const { lang } = useV2();
   const ref = (e: MxEntry, column: "minutes" | "text" | "date" | "task"): CellRef => ({ week, sheet: "days", row_key: e.rowKey, column, date: c.date });
@@ -121,29 +117,29 @@ function Body({ week, c, m, title, write, onClose }: {
     bump();
     for (const f of fs) if (f.cell.overridden) void write.restore(f.ref);
   };
-  const buttons = (
-    <div className="btns">
-      <button type="button" className="fb lg2-fill pri" onClick={() => { if (commit("save")) onClose(); }}>{t(lang, "rp.e.save")}</button>
-      <button type="button" className="fb lg2-fill" onClick={() => { discard.current = true; drafts.current.clear(); onClose(); }}>{t(lang, "rp.e.cancel")}</button>
-    </div>
-  );
   const ed = { value, type, bad };
 
   return (
     <>
-      {title !== null
-        ? <h2 className="dw-title">{title}</h2>
-        : <h2 className="dw-title">{t(lang, "rp.d.un")}</h2>}
-      <div className="dw-sub">{t(lang, "rp.sh.days")}</div>
-      {!c.entries.length
-        ? <p className="mute">{t(lang, "rp.e.nothing")}</p>
-        : <>
-            {c.entries.map((e, i) => (
+      <div className="dw-b">
+        <div className="dw-sub">
+          {at.taskId && <TaskBadge id={at.taskId} height={BADGE_H.drawer} />}
+          <span className="tcode">{taskCode(at.taskId)}</span>
+          <span className="dt">{t(lang, "rp.e.date", { d: mdOf(at.date), w: t(lang, `tl.dow.${weekdayOfDate(at.date)}` as StrKey) })}</span>
+        </div>
+        {!c.entries.length
+          ? <p className="mute">{t(lang, "rp.e.nothing")}</p>
+          : c.entries.map((e, i) => (
               <Entry key={`${e.rowKey}|${i}`} e={e} c={c} m={m} fs={fields(e)} mv={moved(e)} ed={ed} onRestore={restore} />
             ))}
-            {buttons}
-          </>}
-      <Sources c={c} />
+        <Sources c={c} />
+      </div>
+      {c.entries.length > 0 && (
+        <ActionBar>
+          <OvBtn kind="primary" onClick={() => { if (commit("save")) onClose(); }}>{t(lang, "rp.e.save")}</OvBtn>
+          <OvBtn onClick={() => { discard.current = true; drafts.current.clear(); onClose(); }}>{t(lang, "rp.e.cancel")}</OvBtn>
+        </ActionBar>
+      )}
     </>
   );
 }
@@ -163,7 +159,7 @@ function Moved({ fs, onRestore }: { fs: Field[]; onRestore: (fs: Field[]) => voi
         <div key={f.id} className="mv"><b>{t(lang, f.ref.column === "date" ? "rp.e.col.date" : "rp.e.col.task")}</b><span className="v">{autoText(f.cell)} → {shown(f.cell)}</span></div>
       ))}
       {/* named for what it restores: beside the 工数 / 作業内容 恢复自动值, two same-named buttons would undo different columns */}
-      <div className="btns"><button type="button" className="fb lg2-fill" onClick={() => onRestore(fs)}>{t(lang, "rp.e.restoreMoved")}</button></div>
+      <div className="btns"><button type="button" className="fb" onClick={() => onRestore(fs)}>{t(lang, "rp.e.restoreMoved")}</button></div>
     </div>
   );
 }
@@ -199,7 +195,7 @@ function Entry({ e, c, m, fs: [mf, tf], mv, ed, onRestore }: {
         <span className="mute">{t(lang, "rp.e.minutes")}</span>
         {mf.cell.overridden && <span className="mute">{t(lang, "rp.e.autoText")} {autoText(mf.cell)}</span>}
         <span className="grow" />
-        {(mf.cell.overridden || tf.cell.overridden) && <button type="button" className="fb lg2-fill" onClick={() => onRestore([mf, tf])}>{t(lang, "rp.e.restore")}</button>}
+        {(mf.cell.overridden || tf.cell.overridden) && <button type="button" className="fb" onClick={() => onRestore([mf, tf])}>{t(lang, "rp.e.restore")}</button>}
       </div>
       {ed.bad.has(mf.id) && <p className="err" role="alert">{t(lang, "rp.e.badMin")}</p>}
       <Moved fs={mv} onRestore={onRestore} />

@@ -32,7 +32,7 @@ type RawSession struct {
 	FilesWritten []string
 	// Token usage per model (no cost yet); nil when the log recorded none.
 	Tokens *tokens.Tally
-	// Artifact pages the session published (Codex never has any).
+	// Artifact pages the session published (Codex and Antigravity never have any).
 	Artifacts []model.Artifact
 }
 
@@ -168,7 +168,7 @@ func noiseKey(p string) string {
 func isNoise(p, homeKey string) bool {
 	key := noiseKey(p)
 	prefixes := []string{"/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/",
-		homeKey + "/.claude/", homeKey + "/.codex/", homeKey + "/.worklog/"}
+		homeKey + "/.claude/", homeKey + "/.codex/", homeKey + "/.gemini/", homeKey + "/.worklog/"}
 	for _, pre := range prefixes {
 		if strings.HasPrefix(key, pre) {
 			return true

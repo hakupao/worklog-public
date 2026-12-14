@@ -18,13 +18,14 @@ import { useFade } from "../useReveal";
 import { useViz } from "../useViz";
 import { Thin, ViewFrame } from "../ViewFrame";
 import type { ViewProps } from "../Views";
-import { weekdayOf } from "../viz/day";
+import { dowSun } from "../viz/day";
 import { peakDay, piecesOn, sessionsOn, type DaySession } from "../viz/dayview";
 import { hm } from "../viz/fmt";
 import { drawLanesOmote, drawLanesUra, drawRippleUra, drawRiverOmote, drawRiverUra, laneAt, lanesHeight, RIVER_HEIGHT, riverAt, waveAt, type LanesGeom, type RiverGeom } from "../viz/river";
 import { tv } from "../viz/strings";
 import type { DayAgg } from "../viz/wall";
 import { DayKeys, SessionTip, useViewHover, useVisible } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 /** 并行编队: the range's concurrency as a river, and one day — the peak day until another is picked (a click on the
  *  river, or the day keys) — opened up as one swim lane per session. The peak as the key figure. */
@@ -59,8 +60,8 @@ function RiverTip({ d }: { d: DayAgg }) {
   const ge = d.ge.slice(1).flatMap((m, k) => (m > 0 ? [tv(lang, "river.ge", { k: k + 1, h: hours(m) })] : []));
   return (
     <>
-      <div className="h">{t(lang, "tl.d.title", { d: d.date, w: t(lang, `tl.dow.${weekdayOf(d.date) + 1}` as StrKey) })}</div>
-      <div className="m">{tv(lang, "tip.wall", { u: hours(d.union), s: hours(d.sum), c: d.peak })}</div>
+      <div className="h">{t(lang, "tl.d.title", { d: d.date, w: t(lang, `tl.dow.${dowSun(d.date) || 7}` as StrKey) })}</div>
+      <TipK>{tv(lang, "tip.wall", { u: hours(d.union), s: hours(d.sum), c: d.peak })}</TipK>
       {ge.length > 0 && <div className="s">{ge.join(" · ")}</div>}
     </>
   );
@@ -73,7 +74,7 @@ function RiverChart({ days, sel, onPick }: { days: readonly DayAgg[]; sel: numbe
   const geom = useRef<RiverGeom | null>(null), wrap = useRef<HTMLDivElement>(null), ov = useRef<HTMLCanvasElement>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawRiverOmote(x, days, sel, { w, h }, bodyFont) : drawRiverUra(x, days, sel, { w, h, offX, offY }, glyphOf(lang));
-  }, [days, sel, world, lang, tick]);
+  }, [days, sel, world, lang, tick], undefined, { dataDeps: [days] });
   const visible = useVisible(wrap);
   useEffect(() => {
     const el = ov.current;
@@ -119,7 +120,7 @@ function Lanes({ day, ss, pieces }: { day: DayAgg; ss: DaySession[]; pieces: Ret
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawLanesOmote(x, day, pieces, ss, hover, { w, h }, bodyFont, sil)
       : drawLanesUra(x, day, pieces, ss, hover, { w, h, offX, offY }, glyphOf(lang), undefined, sil);
-  }, [day, pieces, ss, hover, world, lang, tick, sil], cv);
+  }, [day, pieces, ss, hover, world, lang, tick, sil], cv, { dataDeps: [day, pieces, ss] });
   useEffect(() => { setTip(null); }, [ss, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, i = g ? laneAt(g, e.clientY - r.top) : null, o = i === null ? null : ss[i];

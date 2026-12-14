@@ -1,11 +1,13 @@
 // web/test/m/Timeline.test.tsx
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { startTransition, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Timeline } from "../../src/m/pages/Timeline";
 import { parseMRoute } from "../../src/m/route";
 import { J, session, task } from "../../src/predict/fixtures";
 import { weekTl } from "../tl-fixtures";
 import { V2TestProvider } from "../helpers";
+import { gate } from "./gate";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 let S = [
@@ -17,7 +19,7 @@ function serve(fail = false) {
   vi.stubGlobal("fetch", vi.fn(async (u: string) => {
     const url = String(u);
     if (fail) return json({ error: "boom" }, 404);
-    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-28", S));
+    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-27", S));
     if (url.startsWith("/api/weeks/")) return json({ week: "x", days: [], total_minutes: 0, unassigned: 0, hidden: 0 });
     if (url.startsWith("/api/tasks")) return json([task("T1", "alpha 改修")]);
     return json({});
@@ -37,6 +39,16 @@ describe("时间线 (phone)", () => {
     await waitFor(() => expect(container.querySelector(".m-row .m-t1")).toHaveTextContent("alpha 改修"));
     expect(screen.getByText("10/2 周五 · 今天")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "后一天" })).toBeDisabled();
+  });
+  it("on Sunday 10/25 the default week is W44 (Sun→Sat)", async () => {
+    vi.setSystemTime(new Date(J("2026-10-25 10:00")));
+    serve();
+    page("#/m/tl");
+    await waitFor(() => {
+      const weeks = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/weeks/"));
+      expect(weeks.length).toBeGreaterThan(0);
+      expect(weeks.every((u) => u.startsWith("/api/weeks/2026-W44/timeline"))).toBe(true);
+    });
   });
   it("只看未关联 keeps the unlinked ones and writes it in the address", async () => {
     serve();
@@ -107,5 +119,77 @@ describe("时间线 (phone)", () => {
     serve(true);
     page("#/m/tl");
     expect(await screen.findByRole("button", { name: "重新载入" })).toBeInTheDocument();
+  });
+  it("a week not loaded yet keeps the last day on screen, marked 更新中 and inert — no skeleton, no false empty", async () => {
+    serve();
+    const ui = (hash: string) => <V2TestProvider><Timeline route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/tl"));
+    await waitFor(() => expect(container.querySelectorAll(".m-row")).toHaveLength(2));
+    const open = gate((u) => u.startsWith("/api/weeks/2026-W39/"));
+    rerender(ui("#/m/tl/2026-09-26"));                              // Saturday of the week before: another cache key
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect(container.querySelector(".m-skel")).toBeNull();
+    expect(screen.queryByText("这一天没有记录")).toBeNull();
+    expect(container.querySelectorAll(".m-row")).toHaveLength(2);
+    expect(container.querySelector(".m-grp")).toHaveAttribute("inert");
+    open();
+    expect(await screen.findByText("这一天没有记录")).toBeInTheDocument();
+    expect(screen.queryByText("更新中…")).toBeNull();
+    expect(container.querySelector(".m-grp")).not.toHaveAttribute("inert");
+  });
+  it("kept placeholder with no day of it shown: the skeleton, not a false 这一天没有记录", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      const url = String(u);
+      if (url.startsWith("/api/weeks/2026-W39/")) return json({ week: "2026-W39", days: [], total_minutes: 0, unassigned: 0, hidden: 0 });   // no row for any day
+      if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W38", "2026-09-13", []));
+      if (url.startsWith("/api/tasks")) return json([]);
+      return json({});
+    }));
+    const ui = (hash: string) => <V2TestProvider><Timeline route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/tl/2026-09-26"));
+    expect(await screen.findByText("这一天没有记录")).toBeInTheDocument();     // a real answer with no row: empty is true
+    const open = gate((u) => u.startsWith("/api/weeks/2026-W38/"));
+    rerender(ui("#/m/tl/2026-09-19"));
+    await waitFor(() => expect(container.querySelector(".m-skel")).not.toBeNull());
+    expect(screen.queryByText("这一天没有记录")).toBeNull();
+    open();
+    expect(await screen.findByText("这一天没有记录")).toBeInTheDocument();
+  });
+  it("the next week failing to load: ErrorState replaces 更新中 and the last day's sessions", async () => {
+    serve();
+    const inner = globalThis.fetch;
+    // a status the client does not retry (shouldRetry), so the failure lands at once
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => (String(u).startsWith("/api/weeks/2026-W39/") ? json({ error: "boom" }, 404) : inner(u, init))));
+    const ui = (hash: string) => <V2TestProvider><Timeline route={parseMRoute(hash)} /></V2TestProvider>;
+    const { container, rerender } = render(ui("#/m/tl"));
+    await waitFor(() => expect(container.querySelectorAll(".m-row")).toHaveLength(2));
+    const open = gate((u) => u.startsWith("/api/weeks/2026-W39/"));
+    rerender(ui("#/m/tl/2026-09-26"));
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    open();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("更新中…")).toBeNull();
+    expect(container.querySelectorAll(".m-row")).toHaveLength(0);
+  });
+  it("N1 LOW-2: a render React throws away (a suspended transition) does not become the day kept while stale", async () => {
+    S = [...BASE, session("y", "2026-10-01 09:00", "2026-10-01 10:00", { task_id: null, summary: "昨天的一条" })];
+    serve();
+    const never = new Promise<never>(() => {});
+    function Block({ on }: { on: boolean }) { if (on) throw never; return null; }
+    const ui = (hash: string, block: boolean) => (
+      <V2TestProvider><Suspense fallback={<p>fallback</p>}><Timeline route={parseMRoute(hash)} /><Block on={block} /></Suspense></V2TestProvider>
+    );
+    const { container, rerender } = render(ui("#/m/tl", false));
+    await waitFor(() => expect(container.querySelectorAll(".m-row")).toHaveLength(2));
+    // 10/1 (the same, cached week) rendered in a transition that suspends: never committed, 10/2 stays on screen
+    act(() => { startTransition(() => { rerender(ui("#/m/tl/2026-10-01", true)); }); });
+    expect(screen.queryByText("fallback")).toBeNull();
+    expect(container.querySelectorAll(".m-row")).toHaveLength(2);
+    const open = gate((u) => u.startsWith("/api/weeks/2026-W39/"));
+    rerender(ui("#/m/tl/2026-09-26", false));                       // a week not loaded: the last day shown is kept
+    await waitFor(() => expect(screen.getByText("更新中…")).toBeInTheDocument());
+    expect([...container.querySelectorAll(".m-t2")].map((e) => e.textContent)).toEqual(["帳票の修正", "未关联的调查"]);   // 10/2's, never 10/1's
+    open();
+    expect(await screen.findByText("这一天没有记录")).toBeInTheDocument();
   });
 });

@@ -6,7 +6,14 @@ import { SOURCES, type Entity } from "./registry";
 export const MODEL = "claude-opus-5-5";
 
 export type Translated = { source: Lang; zh: string; ja: string; en: string };
-export class TranslateFormatError extends Error {}
+export class TranslateFormatError extends Error {
+  /** The API's stop_reason when the bad reply carried one (an enum string, never reply text). */
+  readonly stopReason?: string;
+  constructor(message: string, stopReason?: string | null) {
+    super(message);
+    if (typeof stopReason === "string" && /^[a-z_]{1,32}$/.test(stopReason)) this.stopReason = stopReason;
+  }
+}
 
 const SYSTEM = `You translate short work-log text for a bilingual (Chinese/Japanese) software engineer's work tracker.
 Return the text in Simplified Chinese (zh), Japanese (ja) and English (en), and name the language the input is written in (source).
@@ -65,7 +72,7 @@ export async function translate(client: Anthropic, text: string, entity: Entity,
   try {
     parsed = Reply.parse(JSON.parse(block && block.type === "text" ? block.text : ""));
   } catch (e) {
-    throw new TranslateFormatError(`bad translation reply (stop_reason ${res.stop_reason}): ${String(e).slice(0, 200)}`);
+    throw new TranslateFormatError(`bad translation reply (stop_reason ${res.stop_reason}): ${String(e).slice(0, 200)}`, res.stop_reason);
   }
   const out: Translated = { ...parsed, zh: parsed.zh.trim(), ja: parsed.ja.trim(), en: parsed.en.trim() };
   out[parsed.source] = text;   // source slot stays the verbatim input
@@ -119,7 +126,7 @@ export async function polishAndTranslate(client: Anthropic, text: string, entity
   try {
     parsed = PolishReply.parse(JSON.parse(block && block.type === "text" ? block.text : ""));
   } catch (e) {
-    throw new TranslateFormatError(`bad polish reply (stop_reason ${res.stop_reason}): ${String(e).slice(0, 200)}`);
+    throw new TranslateFormatError(`bad polish reply (stop_reason ${res.stop_reason}): ${String(e).slice(0, 200)}`, res.stop_reason);
   }
   const polished = parsed.polished.trim();
   const out: Polished = { source: parsed.source, polished, zh: parsed.zh.trim(), ja: parsed.ja.trim(), en: parsed.en.trim() };

@@ -7,6 +7,7 @@ import { Tasks } from "../../src/m/pages/Tasks";
 import { parseMRoute } from "../../src/m/route";
 import { session, task } from "../../src/predict/fixtures";
 import { V2TestProvider } from "../helpers";
+import { installAnim, uninstallAnim } from "./anim-env";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 const T: Task[] = [{ ...task("T1", "alpha 改修"), requester: "営業部", deliverables: ["手順書.docx"] }, { ...task("T2", "beta 調査", "hold"), requester: "経理部" }, task("T3", "gamma 設計", "done")];
@@ -98,7 +99,7 @@ describe("案件 (phone)", () => {
     serve();
     page("#/m/tasks/T1");
     const dlg = await screen.findByRole("dialog", { name: "alpha 改修" });
-    await waitFor(() => expect(dlg.querySelector(".m-kv")).toHaveTextContent("10.0h"));   // same format as the list
+    await waitFor(() => expect(dlg.querySelector(".ov-rows")).toHaveTextContent("10.0h"));   // same format as the list
     expect(dlg).toHaveTextContent("第11回");
     expect(dlg).not.toHaveTextContent("第1回");
     expect(dlg).toHaveTextContent("手順書.docx");
@@ -113,5 +114,45 @@ describe("案件 (phone)", () => {
     expect(await screen.findByRole("button", { name: "重新载入" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(window.location.hash).toBe("#/m/tasks");
+  });
+});
+
+describe("案件 (phone) MP2: list FLIP", () => {
+  afterEach(uninstallAnim);
+  it("a search that drops rows: they fade as ghosts in place, the row that stays glides to its new place", async () => {
+    installAnim();
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const r = (top: number, h: number) => ({ left: 0, top, width: 390, height: h, right: 390, bottom: top + h, x: 0, y: top, toJSON() { return this; } }) as DOMRect;
+      const p = this.parentElement;
+      if (this.matches(".m-grp")) return r(100, 400);
+      if (p?.matches(".m-grp") && !this.hasAttribute("data-ghost")) return r(100 + [...p.children].filter((e) => !e.hasAttribute("data-ghost")).indexOf(this) * 60, 60);
+      return r(0, 0);
+    });
+    serve();
+    const { container } = page("#/m/tasks");
+    await waitFor(() => expect(container.querySelectorAll(".m-row")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    expect(container.querySelectorAll(".m-grp>.m-row")).toHaveLength(3);
+    const last = container.querySelectorAll(".m-grp>.m-row")[2];                     // gamma 設計 (no totals: last)
+    const spy = vi.spyOn(Element.prototype, "animate");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gamma" } });
+    expect(container.querySelectorAll(".m-grp>.m-row:not([data-ghost])")).toHaveLength(1);
+    expect(container.querySelectorAll(".m-grp>[data-ghost]")).toHaveLength(2);
+    const glide = spy.mock.calls.filter((c, i) => spy.mock.contexts[i] === last && String((c[0] as Keyframe[])[0]?.transform ?? "").startsWith("translate("));
+    expect(glide).toHaveLength(1);
+    expect((glide[0][0] as Keyframe[])[0].transform).toBe("translate(0px,120px)");
+  });
+  it("review L1: coming back to 案件 (a remount) puts the filter's thumb in place without a slide", async () => {
+    installAnim();
+    serve();
+    const first = page("#/m/tasks");
+    await waitFor(() => expect(first.container.querySelectorAll(".m-row")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));      // the filter on its last segment
+    first.unmount();
+    const spy = vi.spyOn(Element.prototype, "animate");
+    const { container } = page("#/m/tasks");                           // back on 未完成 (the default)
+    await waitFor(() => expect(container.querySelectorAll(".m-row")).toHaveLength(1));
+    const th = container.querySelector(".m-seg-thumb");
+    expect(spy.mock.contexts.filter((c) => c === th)).toHaveLength(0);
   });
 });

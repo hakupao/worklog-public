@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { makeCalendar } from "../../cal/calendar";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys, useTaskTotals } from "../../api/queries";
 import type { Task } from "../../api/types";
 import { currentWeek } from "../../lib/jst";
@@ -39,6 +40,6 @@ export function useTasksData(): TasksData {
     layout, week: wk, tasks: byId,
     totalsError: tot === null ? totals.error ?? null : null,
     error: [tl, tasks, machines].find((q) => q.error)?.error ?? null,
-    refetch: () => { void tl.refetch(); void tasks.refetch(); void machines.refetch(); void totals.refetch(); },
+    refetch: () => ownRefetch(() => { void tl.refetch(); void tasks.refetch(); void machines.refetch(); void totals.refetch(); }),
   };
 }

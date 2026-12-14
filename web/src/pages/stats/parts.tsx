@@ -4,6 +4,7 @@ import { useV2 } from "../../ui/context";
 import { Led } from "../../ui/Led";
 import { C } from "../../ui/palette";
 import { t } from "../../i18n/t";
+import { diagIdOf, withDiag } from "../../diag/report";
 
 /** A section's heading line (the hints' pattern): the name, then an optional figure on the right. */
 export function Head({ text, meta }: { text: string; meta?: string }) {
@@ -43,7 +44,7 @@ export function Failure({ err, retry, className, text = "st.failed" }: { err: un
   if (err instanceof UnauthorizedError) return null;
   return (
     <div className={className} role="alert">
-      <Led ui tier={2} fit text={t(lang, text)} />
+      <Led ui tier={2} fit text={withDiag(t(lang, text), diagIdOf(err))} />
       <button type="button" className="key dim" onClick={retry}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>
     </div>
   );

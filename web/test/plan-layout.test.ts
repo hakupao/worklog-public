@@ -4,10 +4,10 @@ import { layoutWeek } from "../src/pages/timeline/week";
 import { dayItem, dayPlan, J, machine, planItem, session, task, taskRef } from "../src/predict/fixtures";
 import { weekTl } from "./tl-fixtures";
 
-const W = "2026-W40", MON = "2026-09-28";
+const W = "2026-W40", SUN = "2026-09-27";   // W40 runs Sun 9/27 – Sat 10/3
 const tasks = [task("T1", "alpha"), task("T2", "beta"), task("T3", "gamma")];
 const week = (ss: ReturnType<typeof session>[]) => layoutWeek({
-  timeline: weekTl(W, MON, ss), tasks, machines: [machine("macmini", "2026-10-02 14:20")], now: Date.parse(J("2026-10-02 14:20")), runningMin: 10,
+  timeline: weekTl(W, SUN, ss), tasks, machines: [machine("macmini", "2026-10-02 14:20")], now: Date.parse(J("2026-10-02 14:20")), runningMin: 10,
 });
 const band = (ss: ReturnType<typeof session>[], date: string) => week(ss).bands.find((b) => b.date === date) ?? null;
 
@@ -54,10 +54,14 @@ describe("dayRows (今日安排)", () => {
 });
 
 describe("the AI 对账 week", () => {
-  it("weekdaysOf: Monday to Friday of the date's week, from any day of it", () => {
+  it("weekdaysOf: Monday to Friday of the date's Sunday-first week, from any day of it", () => {
     expect(weekdaysOf("2026-10-02")).toEqual(["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"]);
-    expect(weekdaysOf("2026-10-04")).toEqual(weekdaysOf("2026-09-28"));
-    expect(weekdaysOf("2026-10-05")[0]).toBe("2026-10-05");
+    expect(weekdaysOf("2026-09-27")).toEqual(weekdaysOf("2026-09-28"));    // Sunday opens the week
+    expect(weekdaysOf("2026-10-03")).toEqual(weekdaysOf("2026-09-28"));    // Saturday closes it
+    expect(weekdaysOf("2026-10-04")[0]).toBe("2026-10-05");
+    // spec §7: on a Sunday that is the following Mon–Fri
+    expect(weekdaysOf("2026-10-25")).toEqual(["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30"]);
+    expect(weekdaysOf("2026-10-31")).toEqual(weekdaysOf("2026-10-25"));
   });
   it("doneShare: done / items per day; not started, empty and not loaded are 0", () => {
     const p = (s: ("done" | "none" | "partial")[]) => dayPlan("2026-10-01", s.map((x, i) => dayItem({ id: `${i}`, text: "x", manual_status: x })));

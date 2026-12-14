@@ -2,21 +2,16 @@ import { useState } from "react";
 import { isComposingEvent } from "../lib/ime";
 import type { StrKey } from "../i18n/strings";
 import { t } from "../i18n/t";
-import {
-  DOCK_OPTIONS, FONT_OPTIONS, INK_FX_OPTIONS, LANGS, LED_FX_OPTIONS, SPEED_OPTIONS, WORLD_FX_OPTIONS, type Trigger,
-} from "../prefs/types";
+import { ANIM_OPTIONS, DOCK_OPTIONS, FONT_OPTIONS, LANGS, SPEED_OPTIONS, WORLD_FX_OPTIONS } from "../prefs/types";
 import { useV2 } from "../ui/context";
 import { dropHashOverride } from "../ui/Dock";
 import { MODULES } from "../world/modules";
 import { toggleWorld } from "../world/transitions";
-import { FxPreview } from "./settings/FxPreview";
-import { InkPreview } from "./settings/InkPreview";
 import { CalSettings } from "./settings/CalSettings";
 import { Item, Opt } from "./settings/parts";
 import { PredictSettings } from "./settings/PredictSettings";
 import { StatsViewsSettings } from "./settings/StatsViewsSettings";
 
-const TRIGGERS: Trigger[] = ["load", "lang", "data"];
 const FONT_NAME = { plex: "IBM Plex", inter: "Inter", geist: "Geist" } as const;
 
 export function SettingsPage() {
@@ -24,44 +19,30 @@ export function SettingsPage() {
   const L = (k: StrKey) => t(lang, k);
   return (
     <div className="set">
-      <h2 className="grp-h">{L("settings.group.lang")}</h2>
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.lang")}</h2>
       <Item name={L("settings.lang.name")} desc={L("settings.lang.desc")}>
         {LANGS.map((l) => <Opt key={l} on={prefs.lang === l} onClick={(e) => { dropHashOverride("lang"); setLang(l, e.currentTarget); }}>{L(`lang.${l}` as StrKey)}</Opt>)}
       </Item>
 
-      <h2 className="grp-h">{L("settings.group.dock")}</h2>
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.dock")}</h2>
       <Item name={L("settings.dock.name")} desc={L("settings.dock.desc")}>
         {DOCK_OPTIONS.map((d) => <Opt key={d} on={prefs.dock === d} onClick={() => setPrefs((p) => ({ ...p, dock: d }))}>{L(`dock.${d}` as StrKey)}</Opt>)}
       </Item>
 
-      <h2 className="grp-h">{L("settings.group.ura")}</h2>
-      {TRIGGERS.map((k) => (
-        <Item key={k} name={L(`settings.fx.${k}.name` as StrKey)} desc={L(`settings.fx.${k}.desc` as StrKey)}
-          aside={<FxPreview trigger={k} fx={prefs.fx[k]} />}>
-          {LED_FX_OPTIONS[k].map((f) => (
-            <Opt key={f} on={prefs.fx[k] === f} onClick={() => setPrefs((p) => ({ ...p, fx: { ...p.fx, [k]: f } }))}>{L(`fx.${f}` as StrKey)}</Opt>
-          ))}
-        </Item>
-      ))}
+      {/* 动效 (motion §10): the board / ink effects are fixed; what is left to choose is the pace, the world switch, on / off */}
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.motion")}</h2>
       <Item name={L("settings.speed.name")} desc={L("settings.speed.desc")}>
         {SPEED_OPTIONS.map((s) => <Opt key={s} on={prefs.speed === s} onClick={() => setPrefs((p) => ({ ...p, speed: s }))}>{`${s}×`}</Opt>)}
       </Item>
-
-      <h2 className="grp-h">{L("settings.group.omote")}</h2>
-      {TRIGGERS.map((k) => (
-        <Item key={k} name={L(`settings.fx.${k}.name` as StrKey)} desc={L(`settings.ofx.${k}.desc` as StrKey)}
-          aside={<InkPreview trigger={k} fx={prefs.ofx[k]} />}>
-          {INK_FX_OPTIONS[k].map((f) => (
-            <Opt key={f} on={prefs.ofx[k] === f} onClick={() => setPrefs((p) => ({ ...p, ofx: { ...p.ofx, [k]: f } }))}>{L(`ofx.${f}` as StrKey)}</Opt>
-          ))}
-        </Item>
-      ))}
-
-      <h2 className="grp-h">{L("settings.group.world")}</h2>
       <Item name={L("settings.worldFx.name")} desc={L("settings.worldFx.desc")}
         aside={<button type="button" className="opt" onClick={(e) => { dropHashOverride("world"); void toggleWorld(e.currentTarget); }}>{L("settings.worldFx.try")}</button>}>
         {WORLD_FX_OPTIONS.map((w) => <Opt key={w} on={prefs.worldFx === w} onClick={() => setPrefs((p) => ({ ...p, worldFx: w }))}>{L(`wfx.${w}` as StrKey)}</Opt>)}
       </Item>
+      <Item name={L("settings.anim.name")} desc={L("settings.anim.desc")}>
+        {ANIM_OPTIONS.map((a) => <Opt key={a} on={prefs.anim === a} onClick={() => setPrefs((p) => ({ ...p, anim: a }))}>{L(`anim.${a}` as StrKey)}</Opt>)}
+      </Item>
+
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.omote")}</h2>
       <Item name={L("settings.font.name")} desc={L("settings.font.desc")}>
         {FONT_OPTIONS.map((f) => (
           <button key={f} type="button" className={`fontpv f-${f}`} aria-pressed={prefs.omote.font === f}
@@ -89,7 +70,7 @@ export function SettingsPage() {
 
       <CalSettings />
 
-      <h2 className="grp-h">{L("settings.group.report")}</h2>
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.report")}</h2>
       <Item name={L("settings.report.name.name")} desc={L("settings.report.name.desc")}>
         <NameInput key={prefs.report.name} value={prefs.report.name} label={L("settings.report.name.name")}
           onSave={(name) => setPrefs((p) => ({ ...p, report: { name } }))} />

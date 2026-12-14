@@ -4,12 +4,20 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/hakupao/worklog/collector/internal/model"
 	"github.com/hakupao/worklog/collector/internal/py/pyjson"
@@ -54,7 +62,7 @@ const (
 )
 
 // ClientConfig is what NewClient needs from the config. Empty AccessID/AccessSecret mean None.
-type ClientConfig struct{ URL, Token, AccessID, AccessSecret, OutboxDir, Version string }
+type ClientConfig struct{ URL, Token, AccessID, AccessSecret, OutboxDir, Version, Machine string }
 
 // Client is api_client.ApiClient. It is safe for concurrent use: harvest writes from several
 // workers, as Python's threads did.
@@ -77,6 +85,10 @@ type Client struct {
 	// File operations of the outbox, replaceable by tests.
 	remove func(string) error
 	rename func(string, string) error
+
+	// What ReportDiag sends along, and how long it may hold up the run.
+	version, machine string
+	diagWait         time.Duration
 }
 
 // retryable4xx are auth and throttling failures: configuration or transient problems, so the data
@@ -109,6 +121,10 @@ func NewClient(cc ClientConfig, env *rt.Env) *Client {
 		short:  newHTTP(interactiveTimeout, proxy),
 		remove: os.Remove,
 		rename: os.Rename,
+
+		version:  version,
+		machine:  cc.Machine,
+		diagWait: diagReportWait,
 	}
 }
 
@@ -525,4 +541,139 @@ func (c *Client) CreateTask(requester, title, project string, received pytime.Da
 		return "", false
 	}
 	return s, true
+}
+
+// diagReportWait bounds a whole ReportDiag, and maxDiagError what it sends: the server keeps 2000
+// characters of an error and refuses a body over 64 KB.
+const (
+	diagReportWait = 3 * time.Second
+	maxDiagError   = 2000
+)
+
+// ReportDiag tells the server a job failed (design 2026-11-02 §4.4). Best effort, so it cannot change
+// the run it reports on: never parked, every failure ignored, and unlike every other call it does
+// not open the breaker, so a report that fails leaves what the side jobs do afterwards as it was.
+// An open breaker already proved the API unreachable, so offline it costs no time.
+func (c *Client) ReportDiag(job, phase, errText string, ms int64, counts map[string]int) {
+	if c.isOffline() {
+		return
+	}
+	body := pyjson.NewObject()
+	body.Set("machine", c.machine)
+	body.Set("job", job)
+	if phase != "" {
+		body.Set("phase", phase)
+	}
+	if errText != "" {
+		body.Set("error", c.diagText(errText))
+	}
+	body.Set("ms", pyjson.Int(ms))
+	if len(counts) > 0 {
+		o := pyjson.NewObject()
+		keys := make([]string, 0, len(counts))
+		for k := range counts {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			o.Set(k, counts[k])
+		}
+		body.Set("counts", o)
+	}
+	body.Set("version", c.version)
+
+	ctx, cancel := context.WithTimeout(context.Background(), c.diagWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/api/diag/collector", bytes.NewReader(pyjson.Compact(body)))
+	if err != nil {
+		return
+	}
+	req.Header = c.header.Clone()
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := c.short.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
+// diagText is an error as it may leave this machine: no home directory, and short enough to send.
+func (c *Client) diagText(s string) string {
+	if home := c.homePattern(); home != nil {
+		s = home.ReplaceAllString(s, "~${1}")
+	}
+	for i, n := 0, 0; i < len(s); n++ {
+		if n == maxDiagError {
+			return s[:i]
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	return s
+}
+
+// homePattern finds the home directory under either slash, whole: not /Users/al inside /Users/alice.
+func (c *Client) homePattern() *regexp.Regexp {
+	var parts []string
+	for _, p := range strings.FieldsFunc(c.env.Home, func(r rune) bool { return r == '/' || r == '\\' }) {
+		parts = append(parts, regexp.QuoteMeta(p))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	flags := ""
+	if c.env.GOOS == "windows" {
+		flags = "(?i)"
+	}
+	lead := "" // a drive letter leads a Windows path; anything else starts at a slash
+	if !strings.HasSuffix(parts[0], ":") {
+		lead = `[/\\]`
+	}
+	return regexp.MustCompile(flags + lead + strings.Join(parts, `[/\\]`) + `([^\pL\pN_.-]|$)`)
+}
+
+// DiagEvents is GET /api/diag/events with these filters.
+func (c *Client) DiagEvents(query url.Values) (*pyjson.Object, error) {
+	path := "/api/diag/events"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.diagGet(path)
+}
+
+// DiagSummary is GET /api/diag/summary; an empty since leaves the window to the server.
+func (c *Client) DiagSummary(since string) (*pyjson.Object, error) {
+	path := "/api/diag/summary"
+	if since != "" {
+		path += "?since=" + url.QueryEscape(since)
+	}
+	return c.diagGet(path)
+}
+
+// diagGet reads an object, and unlike getJSON says why it could not: an agent reading wl diag's
+// output has to tell an undeployed server from a bad token from a network failure.
+func (c *Client) diagGet(path string) (*pyjson.Object, error) {
+	r := c.do("GET", path, noBody{}, true)
+	if r == nil {
+		return nil, errors.New("could not reach the server")
+	}
+	switch {
+	case r.status == 404:
+		return nil, fmt.Errorf("the server has no %s (404): is this version deployed yet?", strings.SplitN(path, "?", 2)[0])
+	case r.status == 401 || r.status == 403:
+		return nil, fmt.Errorf("the server refused the credentials (%d): check api_token and the Access service token", r.status)
+	case r.status < 200 || r.status >= 300:
+		if v, ok := r.decode(); ok {
+			if o, isObj := v.(*pyjson.Object); isObj {
+				if e, has := o.Get("error"); has {
+					return nil, fmt.Errorf("the server answered %d: %s", r.status, pyjson.Str(e))
+				}
+			}
+		}
+		return nil, fmt.Errorf("the server answered %d", r.status)
+	}
+	v, ok := r.decode()
+	o, isObj := v.(*pyjson.Object)
+	if !ok || !isObj {
+		return nil, errors.New("the answer was not a JSON object (an Access login page?)")
+	}
+	return o, nil
 }

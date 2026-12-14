@@ -40,11 +40,11 @@ describe("now/format", () => {
 describe("Tip", () => {
   it("one persistent tooltip in body; shown at the pointer, flipped near the right edge", () => {
     const { rerender } = render(<Tip tip={null} />);
-    const el = document.body.querySelector(".tip.lg2") as HTMLElement;
+    const el = document.body.querySelector(".ov-tip-host") as HTMLElement;
     expect(el.getAttribute("role")).toBe("tooltip");
     expect(el.classList.contains("on")).toBe(false);
     act(() => rerender(<Tip tip={{ x: 100, y: 100, body: <b>why</b> }} />));
-    expect(document.body.querySelectorAll(".tip.lg2")).toHaveLength(1);
+    expect(document.body.querySelectorAll(".ov-tip-host")).toHaveLength(1);
     expect(el.classList.contains("on")).toBe(true);
     expect([el.style.left, el.style.top, el.textContent]).toEqual(["118px", "118px", "why"]);
     act(() => rerender(<Tip tip={{ x: window.innerWidth - 20, y: 100, body: "x" }} />));
@@ -52,7 +52,7 @@ describe("Tip", () => {
   });
   it("hiding keeps the last position and content so the fade-out does not jump", () => {
     const { rerender } = render(<Tip tip={{ x: 100, y: 100, body: <b>why</b> }} />);
-    const el = document.body.querySelector(".tip.lg2") as HTMLElement;
+    const el = document.body.querySelector(".ov-tip-host") as HTMLElement;
     act(() => rerender(<Tip tip={null} />));
     expect(el.classList.contains("on")).toBe(false);
     expect([el.style.left, el.style.top, el.textContent]).toEqual(["118px", "118px", "why"]);

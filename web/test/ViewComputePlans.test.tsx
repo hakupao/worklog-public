@@ -47,7 +47,7 @@ describe("compute — 算力构成", () => {
     await waitFor(() => expect(sec.querySelector("canvas.sv-cmpc")).not.toBeNull());
     expect(ink(sec.querySelector(".sv-h")!)).toContain("|$11.60* · $1.36/h");
     expect(sec.querySelector(".v2-sr")!.textContent).toBe(
-      "5 周，token 416K（1 点 = 2K）；费用 $11.60*，每墙钟小时 $1.36；最贵的一周 W39：$11.50*。"
+      "5 周，token 416K（1 点 = 2K）；费用 $11.60*，每墙钟小时 $1.36；最贵的一周 W39：$11.60*。"
       + "macmini 墙钟 8h · 费用 $11.10；win11 墙钟 0.5h · 费用 $0.50；claude-code 墙钟 7.3h · 费用 $11.60；codex 墙钟 1.3h · 费用 $0.00");
     await waitFor(() => expect(ink(sec.querySelector(".sv-cmp .main")!)).toContain("1 点 = 2K token"));
     const side = ink(sec.querySelector(".sv-cmp .side")!);
@@ -62,15 +62,15 @@ describe("compute — 算力构成", () => {
     serve();
     page({ prefs: COST });
     const el = await drawn(cv, await region("算力构成"), "sv-cmpc");
-    expect(texts(cv.calls(el))).toEqual(["W36", "W37", "$0", "W38", "$0/h", "$12", "W39", "$2/h", "W40"]);
+    expect(texts(cv.calls(el))).toEqual(["W36", "W37", "W38", "$12", "W39", "$1/h", "W40"]);   // X (Sunday 9/20) is W39's now: W38 empty
     // 表: columns 39 dots (117px) from 6px; W39 = index 3
     fireEvent.pointerMove(el, { clientX: 100 + 6 + 117 * 3.5, clientY: 50 + 60 });
-    expect(tip().querySelector(".h")!.textContent).toBe("W39 · 9/21–9/27");
-    expect(tip().querySelector(".m")!.textContent).toBe("415K token · $11.50* · $1.53/h（墙钟 7.5h）");
+    expect(tip().querySelector(".h")!.textContent).toBe("W39 · 9/20–9/26");
+    expect(tip().querySelector(".m")!.textContent).toBe("416K token · $11.60* · $1.36/h（墙钟 8.5h）");
     // the kinds, then the week's tokens by model family (F3)
-    expect([...tip().querySelectorAll(".s")].map((e) => e.textContent)).toEqual(["缓存读取 380K · 缓存写入 18K · 输入 9.5K · 输出 7.5K", "Opus 377K · GPT 26K · Sonnet 12K"]);
+    expect([...tip().querySelectorAll(".s")].map((e) => e.textContent)).toEqual(["缓存读取 381K · 缓存写入 18K · 输入 9.6K · 输出 7.6K", "Opus 378K · GPT 26K · Sonnet 12K"]);
     fireEvent.pointerMove(el, { clientX: 100 + 6 + 117 * 0.5, clientY: 50 + 60 });
-    expect(tip().querySelector(".h")!.textContent).toBe("W36 · 8/31–9/6（区间截断）");
+    expect(tip().querySelector(".h")!.textContent).toBe("W36 · 8/30–9/5（区间截断）");
     expect(tip().querySelector(".m")!.textContent).toBe("0 token · $0.00 · —/h（墙钟 0h）");
     expect(tip().querySelectorAll(".s")).toHaveLength(1);                         // no tokens: no family line
     fireEvent.pointerLeave(el);

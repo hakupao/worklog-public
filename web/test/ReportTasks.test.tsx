@@ -37,7 +37,7 @@ const slot = (r: Element, col: string) => r.querySelector(`.tr [data-col=${col}]
 const writes = (s: ReturnType<typeof rpServer>) => s.calls.map((c) => `${c.method} ${c.method === "PUT" ? JSON.stringify(c.body) : decodeURIComponent(c.url.split("?")[1] ?? "")}`);
 const put = (row_key: string, column: string, value: string) => `PUT ${JSON.stringify({ sheet: "tasks", row_key, column, value })}`;
 const del = (row_key: string, column: string) => `DELETE sheet=tasks&row_key=${row_key}&column=${column}`;
-const toasts = () => [...document.querySelectorAll(".toast")].map((e) => (e.textContent ?? "").replace(/✕$/, ""));
+const toasts = () => [...document.querySelectorAll(".ov-toast")].map((e) => e.querySelector(".m")?.textContent ?? "");
 const edit = (name: RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(J("2026-10-02 14:20"))); });
@@ -194,7 +194,7 @@ describe("案件一覧 — editing in place", () => {
     const { container } = page("#/v2/report?sheet=tasks");
     await ready(container);
     fireEvent.click(within(slot(rows(container)[0], "received_at") as HTMLElement).getByRole("button"));
-    expect(screen.getByLabelText("受領日").getAttribute("type")).toBe("date");
+    expect(screen.getByLabelText("受領日").closest(".ov-df")).not.toBeNull();
     fireEvent.keyDown(screen.getByLabelText("受領日"), { key: "Escape" });
     fireEvent.click(within(rows(container)[0].querySelector(".tp .think") as HTMLElement).getByRole("button"));
     expect(screen.getByLabelText("備考").tagName).toBe("TEXTAREA");

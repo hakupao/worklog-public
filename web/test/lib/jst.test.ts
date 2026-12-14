@@ -1,19 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { currentWeek, dayLabel, isValidWeek, jstDateOf, reportWeekDates, reportWeekLabel, reportWeekOf, shiftWeek, timeRange, todayJst, weekLabel, weekOfDate } from "../../src/lib/jst";
+import { currentWeek, dayLabel, isValidWeek, jstDateOf, reportWeekDates, reportWeekLabel, reportWeekOf, shiftWeek, timeRange, todayJst, weekDates, weekLabel, weekOfDate, weekStartOf } from "../../src/lib/jst";
+import table from "../../../server/test/fixtures/sunday-weeks.json";
 import jstSource from "../../src/lib/jst.ts?raw";
 
 describe("jst", () => {
   it("currentWeek follows Tokyo, not UTC and not the browser", () => {
-    expect(currentWeek(new Date("2026-09-20T14:59:59Z"))).toBe("2026-W38"); // Sun 23:59 JST
-    expect(currentWeek(new Date("2026-09-20T15:00:00Z"))).toBe("2026-W39"); // Mon 00:00 JST
+    expect(currentWeek(new Date("2026-09-19T14:59:59Z"))).toBe("2026-W38"); // Sat 23:59 JST
+    expect(currentWeek(new Date("2026-09-19T15:00:00Z"))).toBe("2026-W39"); // Sun 00:00 JST
   });
   it("todayJst crosses the day at 15:00Z", () => {
     expect(todayJst(new Date("2026-09-21T14:59:59Z"))).toBe("2026-09-21");
     expect(todayJst(new Date("2026-09-21T15:00:00Z"))).toBe("2026-09-22");
   });
   it("ISO year boundaries", () => {
-    expect(currentWeek(new Date("2025-12-29T03:00:00Z"))).toBe("2026-W01");
-    expect(currentWeek(new Date("2027-01-01T03:00:00Z"))).toBe("2026-W53");
+    expect(currentWeek(new Date("2025-12-28T03:00:00Z"))).toBe("2026-W01"); // Sun
+    expect(currentWeek(new Date("2025-12-27T03:00:00Z"))).toBe("2025-W52"); // Sat
+    expect(currentWeek(new Date("2027-01-02T03:00:00Z"))).toBe("2026-W53"); // Sat
+    expect(currentWeek(new Date("2027-01-03T03:00:00Z"))).toBe("2027-W01"); // Sun
   });
   it("shiftWeek crosses years in both directions, including a 53-week year", () => {
     expect(shiftWeek("2026-W39", 1)).toBe("2026-W40");
@@ -22,7 +25,8 @@ describe("jst", () => {
     expect(shiftWeek("2027-W01", -1)).toBe("2026-W53");
   });
   it("labels", () => {
-    expect(weekLabel("2026-W39")).toBe("2026-W39 (9/21〜9/27)");
+    expect(weekLabel("2026-W39")).toBe("2026-W39 (9/20〜9/26)");
+    expect(weekLabel("2026-W44")).toBe("2026-W44 (10/25〜10/31)");
     expect(dayLabel("2026-09-21")).toBe("9/21 (月)");
     expect(dayLabel("2026-09-27")).toBe("9/27 (日)");
   });
@@ -38,6 +42,19 @@ describe("jst", () => {
   });
 });
 
+describe("Sunday-first weeks (shared truth table with the server)", () => {
+  for (const row of table) {
+    it(`${row.date} (${row.weekday}) is in ${row.week}`, () => {
+      expect(weekOfDate(row.date)).toBe(row.week);
+      expect(weekStartOf(row.date)).toBe(row.sunday);
+      const days = weekDates(row.week);
+      expect(days[0]).toBe(row.sunday);
+      expect(days[6]).toBe(row.saturday);
+      expect(currentWeek(new Date(`${row.date}T00:30:00+09:00`))).toBe(row.week);
+    });
+  }
+});
+
 // scripts/test-tz.mjs re-runs this file's suite in a fresh child process per zone (env.TZ set
 // before that process starts). If a future change to that runner ever silently dropped the TZ
 // override (e.g. a broken spawn option), every jst test would still pass vacuously under the
@@ -51,13 +68,14 @@ describe("TZ propagation guard", () => {
 
 describe("weekOfDate (task 8: back-dated notes)", () => {
   it("returns the ISO week label of a plain calendar-day string, no time-zone conversion", () => {
-    expect(weekOfDate("2026-09-21")).toBe("2026-W39"); // Monday of W39
-    expect(weekOfDate("2026-09-27")).toBe("2026-W39"); // Sunday of the same week
-    expect(weekOfDate("2026-09-28")).toBe("2026-W40");
+    expect(weekOfDate("2026-09-20")).toBe("2026-W39"); // Sunday opens W39
+    expect(weekOfDate("2026-09-26")).toBe("2026-W39"); // Saturday closes it
+    expect(weekOfDate("2026-09-27")).toBe("2026-W40");
   });
   it("crosses an ISO year boundary the same way currentWeek does", () => {
-    expect(weekOfDate("2025-12-29")).toBe("2026-W01");
-    expect(weekOfDate("2027-01-03")).toBe("2026-W53");
+    expect(weekOfDate("2025-12-28")).toBe("2026-W01");
+    expect(weekOfDate("2027-01-02")).toBe("2026-W53");
+    expect(weekOfDate("2027-01-03")).toBe("2027-W01");
   });
   it("throws a clear error on malformed input, mirroring dayLabel/weekLabel", () => {
     expect(() => weekOfDate("2026/09/21")).toThrow(/invalid date: 2026\/09\/21/);

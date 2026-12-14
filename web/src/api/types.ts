@@ -1,7 +1,7 @@
 /** Input polish (design 2026-10-09 §8): the raw text the user typed, and whether it is pinned (还原). */
 export interface PolishMeta { raw: string; pinned: boolean }
 export type PolishEntity = "task" | "note" | "plan_item" | "day_plan_item" | "session" | "report_override" | "digest";
-export type Agent = "claude-code" | "codex";
+export type Agent = "claude-code" | "codex" | "antigravity";
 export type LinkMethod = "auto-dir" | "auto-time" | "manual" | "none";
 export type TaskStatus = "open" | "done" | "hold";
 
@@ -123,6 +123,8 @@ export interface TimeStats {
 export interface AiStats {
   by_model: { model: string; input: number; output: number; cache_read: number; cache_write: number; total: number }[];
   by_agent: { agent: string; sessions: number; minutes: number; cost_usd: number | null; cost_partial: boolean }[];
+  by_machine: { machine: string; sessions: number; minutes: number; cost_usd: number | null; cost_partial: boolean }[];
+  daily: { date: string; tokens: number; cost_usd: number; cost_partial: boolean }[];
   subagent_share: number | null;
   cost_per_hour: number | null;
   cache_hit_rate: number | null;
@@ -158,7 +160,7 @@ export interface Dashboard {
 // GET /api/stats/sessions (copied verbatim from server/src/stats/types.ts)
 export interface StatsTokens { input: number; output: number; cache_read: number; cache_write: number }
 export interface StatsSession {
-  id: string; machine: string; agent: "claude-code" | "codex"; task_id: string | null;
+  id: string; machine: string; agent: "claude-code" | "codex" | "antigravity"; task_id: string | null;
   started_at: string; ended_at: string; active_minutes: number; turns: number; files: number;
   intervals: [string, string][]; approx: boolean;
   tokens: Record<string, StatsTokens> | null; subagent_tokens: number | null;

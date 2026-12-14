@@ -1,7 +1,7 @@
 // The demo's fictional dataset (docs/projects/2026-10-22-demo-site/PLAN.md S2): about eight weeks of a contract
 // engineer's AI-assisted work, written through the real API wherever a route can write it, and with SQL only where
 // the route would stamp the server's "now" or no route exists. Deterministic: seeded streams, no clock of its own.
-import { TODAY, iso, isoWeekOf, jstDate, jstMs, naive } from "./calendar";
+import { TODAY, iso, jstDate, jstMs, naive, weekOf } from "./calendar";
 import { seedVerdicts } from "./deliverables";
 import { Translations } from "./i18n";
 import { NOTES } from "./notes";
@@ -76,7 +76,7 @@ async function applyEdits(ctx: SeedCtx, recs: SessionRec[]) {
   const edited = recs.filter((r) => r.hide || r.edit || r.override !== undefined);
   const weeks = new Map<string, Map<string, string>>();
   for (const r of edited) {
-    const week = isoWeekOf(r.date);
+    const week = weekOf(r.date);
     if (!weeks.has(week)) {
       const tl = await ctx.api("GET", `/api/weeks/${week}/timeline?include_hidden=1`);
       const tokens = new Map<string, string>();

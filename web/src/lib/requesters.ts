@@ -7,6 +7,13 @@ export function splitRequesters(requester: string): string[] {
   return [...new Set(parts)];
 }
 
+/** How many 案件 name each 依頼元 (a 案件 with two requesters counts for both): the Listbox's 「n 件」 hint. */
+export function countByRequester(tasks: { requester: string }[]): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const t of tasks) for (const r of splitRequesters(t.requester)) n.set(r, (n.get(r) ?? 0) + 1);
+  return n;
+}
+
 export function joinRequesters(names: string[]): string {
   return names.join(REQUESTER_SEPARATOR);
 }

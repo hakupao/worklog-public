@@ -20,7 +20,7 @@ describe("notes: create / edit / delete", () => {
     const n = (await (await post({ text: "過去分", minutes: 20, date: "2026-09-22" })).json()) as any;
     expect(n.ts.slice(0, 10)).toBe("2026-09-22");
     const t = (await (await api("/api/weeks/2026-W39/timeline")).json()) as any;
-    expect(t.days[1].notes.map((x: any) => x.id)).toEqual([n.id]);
+    expect(t.days[2].notes.map((x: any) => x.id)).toEqual([n.id]);
   });
 
   it("two notes in the same second get distinct ids", async () => {

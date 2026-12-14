@@ -14,7 +14,7 @@ import { dowShort } from "./codes";
 import { doneShare } from "./layout";
 
 /** AI 对账 (prototype page-plan.html fillJudge / drawHist): the chosen day's done / items in big digits, when and
- *  where it was last judged, and the week's bars (Monday–Friday of the chosen day's week; user ruling U1). */
+ *  where it was last judged, and the week's bars (Monday–Friday of the chosen day's Sun→Sat week; user ruling U1). */
 export function Judge({ plan, failed, days, plans, date }: {
   plan: DayPlan | null | undefined;
   /** The day failed to load: say so, not "not checked yet" (preflight R9). */
@@ -60,6 +60,6 @@ function Hist({ vals, labels, today }: { vals: number[]; labels: string[]; today
   const ref = useCanvas((x, w, h, offX, offY) => {
     if (world === "omote") drawHistOmote(x, vals, labels, today, { w, h }, (wt) => `${wt} 11px ${getComputedStyle(document.body).fontFamily}`);
     else drawHistUra(x, vals, labels, today, { w, h, offX, offY }, glyph);
-  }, [vals.join(","), labels.join(","), today, world, glyph, fontTick]);
+  }, [vals.join(","), labels.join(","), today, world, glyph, fontTick], undefined, { enter: true, dataDeps: [vals.join(","), labels.join(","), today] });
   return <canvas ref={ref} className="hist-cv" aria-hidden="true" style={{ width: `${histWidth()}px`, height: "93px" }} />;
 }

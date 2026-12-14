@@ -46,8 +46,13 @@ const demo = (): UserConfig => ({
   server: { fs: { allow: [".", "../docs/guide", "../server"] } },
 });
 
+// Which bundle a browser error came from (web/src/diag/report.ts). Production builds only: a dev server, the tests and
+// the demo stay "unknown". Workers Builds sets the commit; a build elsewhere is told apart by its time (UTC, to the minute).
+const buildId = () => process.env.WORKERS_CI_COMMIT_SHA?.slice(0, 8) || new Date().toISOString().slice(0, 16);
+
 export default defineConfig(({ mode }) => mode === "demo" ? demo() : {
   plugins: [react(), restorePublicGitkeep],
+  define: mode === "production" ? { "import.meta.env.VITE_BUILD_ID": JSON.stringify(buildId()) } : undefined,
   build: {
     outDir: "../server/public",
     emptyOutDir: true,

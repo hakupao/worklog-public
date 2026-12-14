@@ -30,11 +30,11 @@ const planOf = (x: DayPlan | null | undefined) => (x && Array.isArray(x.items) ?
 export function useNowData(): { input: SnapInput | null; error: unknown } {
   const now = useMinute();
   const week = currentWeek(now), prev = shiftWeek(week, -1), today = todayJst(now);
-  // Downloads are keyed by the 週報's Sat→Fri week, which report.undownloaded tests (not the ISO week).
+  // Downloads are keyed by the 週報's Sat→Fri week, which report.undownloaded tests (not the Sun→Sat week).
   const reportWeek = reportWeekOf(now);
   const o = { refetchInterval: REFRESH_MS };
   // Date- and week-keyed queries keep the previous key's data while the new key loads, so the board does not
-  // flash 「读取中」 at Tokyo midnight or on Monday 00:00.
+  // flash 「读取中」 at Tokyo midnight or on Sunday 00:00.
   const kept = { ...o, placeholderData: keepPreviousData };
   const machines = useQuery({ queryKey: keys.machines, queryFn: api.machines, ...o });
   const cur = useQuery({ queryKey: keys.timeline(week, false), queryFn: () => api.timeline(week, false), ...kept });

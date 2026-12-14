@@ -1,5 +1,5 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { StatsPage } from "../src/pages/StatsPage";
 import { DEFAULT_PREFS } from "../src/prefs/defaults";
 import { STATS_VIEWS, type Prefs, type StatsView } from "../src/prefs/types";
@@ -36,18 +36,23 @@ vi.mock("../src/pages/stats/viz/echarts", () => ({ init: ec.init }));
 function stubCanvases() {
   const all = new Map<HTMLCanvasElement, Call[][]>();
   const ours = (el: HTMLCanvasElement) => el.isConnected && !el.hasAttribute("data-tier");
-  const box = HTMLCanvasElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLCanvasElement) {
+  // Plain patches, not vi.spyOn: a spy keeps every call's result, and hover scans make these calls by the hundred thousand.
+  const proto = HTMLCanvasElement.prototype;
+  const box = proto.getBoundingClientRect;
+  // getContext is a spy from test/setup.ts, so afterEach's restoreAllMocks puts it back. getBoundingClientRect is inherited.
+  onTestFinished(() => { delete (proto as Partial<HTMLCanvasElement>).getBoundingClientRect; });
+  proto.getBoundingClientRect = function (this: HTMLCanvasElement) {
     if (!ours(this)) return box.call(this);
     const h = parseFloat(this.style.height) || 200;
     return { width: 600, height: h, left: 100, top: 50, right: 700, bottom: 50 + h, x: 100, y: 50 } as DOMRect;
-  });
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+  };
+  proto.getContext = function (this: HTMLCanvasElement) {
     if (!ours(this)) return null;
-    const r = rec();
+    // Only the text is read back; keeping every drawing call took gigabytes here.
+    const r = rec((op) => op === "fillText");
     all.set(this, [...(all.get(this) ?? []), r.calls]);
     return r.ctx;
-  } as never);
+  } as never;
   return {
     draws: (el: Element) => all.get(el as HTMLCanvasElement)?.length ?? 0,
     texts: () => [...all.values()].flat(2).filter((c) => c.op === "fillText").map((c) => String(c.args[0])),

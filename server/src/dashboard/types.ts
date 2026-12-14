@@ -8,7 +8,7 @@ export interface SessionTokens {
   cost_partial: boolean;
 }
 export interface DashSession {
-  id: string; machine: string; agent: "claude-code" | "codex";
+  id: string; machine: string; agent: "claude-code" | "codex" | "antigravity";
   started_at: string; ended_at: string;
   active_intervals: [string, string][] | null;   // null = harvested before the column (see split.ts)
   minutes: number;            // minutes_effective
@@ -41,6 +41,8 @@ export interface TimeStats {
 export interface AiStats {
   by_model: { model: string; input: number; output: number; cache_read: number; cache_write: number; total: number }[];
   by_agent: { agent: string; sessions: number; minutes: number; cost_usd: number | null; cost_partial: boolean }[];
+  by_machine: { machine: string; sessions: number; minutes: number; cost_usd: number | null; cost_partial: boolean }[];
+  daily: { date: string; tokens: number; cost_usd: number; cost_partial: boolean }[];
   subagent_share: number | null;
   cost_per_hour: number | null;
   cache_hit_rate: number | null;

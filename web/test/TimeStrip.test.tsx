@@ -6,7 +6,7 @@ import { rankTiers } from "../src/pages/now/countdown";
 import { drawUraMonth, glyphOrigin, TimeStrip } from "../src/pages/now/TimeStrip";
 import type { DayCell } from "../src/cal/calendar";
 import type { Bitmap } from "../src/led/bits";
-import { C } from "../src/ui/palette";
+import { C, URA_KIND } from "../src/ui/palette";
 import { rec } from "./canvas-rec";
 import { applyWorld, resetWorldStore } from "../src/world/store";
 import { V2TestProvider } from "./helpers";
@@ -121,6 +121,20 @@ describe("<TimeStrip>", () => {
     expect(container.querySelector(".tstrip")!.classList.contains("w6")).toBe(false);
   });
 
+  it("Sunday first, and every day carries its kind", async () => {
+    const { container } = mount(jst(2026, 10, 20, 18, 45));
+    await waitFor(() => expect(container.querySelectorAll(".cal-g .wk-row")).toHaveLength(5));
+    const row = container.querySelectorAll(".cal-g .wk-row")[1];
+    expect([...row.querySelectorAll(".day")].map((d) => d.getAttribute("data-date"))).toEqual(
+      ["2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10"]);
+    const heads = [...container.querySelectorAll(".cal-g .ch")];
+    expect(heads.map((h) => h.classList.contains("we"))).toEqual([true, false, false, false, false, false, true]);
+    const day = (d: string) => container.querySelector(`.day[data-date="${d}"]`)!;
+    expect(day("2026-10-12").classList.contains("k-holiday")).toBe(true);
+    expect(day("2026-10-25").classList.contains("k-weekend")).toBe(true);
+    expect(day("2026-10-23").className).not.toMatch(/k-/);
+  });
+
   it("a day off: 今天休息 instead of a business-day number, and the 周末 row reads 今天", async () => {
     const { container } = mount(jst(2026, 10, 24, 10, 0));
     await waitFor(() => expect(ink(container)).toContain("今天休息"));
@@ -142,7 +156,18 @@ describe("<TimeStrip>", () => {
     const { container } = mount(jst(2026, 10, 20, 18, 45));
     await waitFor(() => expect(ink(container.querySelector(".cal-g")!)).toContain("W43"));
     expect(ink(container.querySelector(".cal-g")!)).toContain("W40");
+    expect(ink(container.querySelector(".cal-g")!)).toContain("W44");   // 10/25 Sun – 10/31 Sat: one Sun→Sat week
     expect(container.querySelectorAll(".cal-g .iso")).toHaveLength(6);   // the head + one per week row
+  });
+
+  it("G2: on Sunday 10/25 the date block and the highlighted row both read W44", async () => {
+    act(() => applyWorld("omote"));
+    const { container } = mount(jst(2026, 10, 25, 10, 0));
+    await waitFor(() => expect(ink(container.querySelector(".cal-g")!)).toContain("W44"));
+    expect(ink(container.querySelector(".tb .c-wk")!)).toContain("W44");
+    const lit = [...container.querySelectorAll(".cal-g .wk-row .iso")].filter((e) => e.querySelector('canvas[data-tier="1"]'));
+    expect(lit.map(ink)).toEqual(["W44"]);
+    expect(container.querySelector('.day[data-date="2026-10-25"]')!.closest(".wk-row")!.querySelector(".iso canvas")!.getAttribute("data-tier")).toBe("1");
   });
 
   it("ura: no ISO column", async () => {
@@ -171,9 +196,9 @@ describe("glyphOrigin: the digit centred by its lit dots, not its em box", () =>
 });
 
 describe("drawUraMonth: today stays legible (T10 verdict 5, F2)", () => {
-  const cell = (d: number, over: Partial<DayCell> = {}): DayCell => ({ date: `2026-10-${String(d).padStart(2, "0")}`, d, dow: 2, off: false, holiday: null, today: false, future: false, ...over });
+  const cell = (d: number, over: Partial<DayCell> = {}): DayCell => ({ date: `2026-10-${String(d).padStart(2, "0")}`, d, dow: 2, off: false, kind: null, holiday: null, today: false, future: false, ...over });
   // one week row; today is either 20 (2-digit) or 2 (1-digit), in the second column
-  const week = (td: number) => [[cell(19), cell(td, { today: true }), cell(21, { future: true }), cell(22, { future: true }), cell(23, { future: true }), cell(24, { future: true, off: true }), cell(25, { future: true, off: true })]];
+  const week = (td: number) => [[cell(19), cell(td, { today: true }), cell(21, { future: true }), cell(22, { future: true }), cell(23, { future: true }), cell(24, { future: true, off: true, kind: "weekend" }), cell(25, { future: true, off: true, kind: "weekend" })]];
   const warmDots = (calls: ReturnType<typeof rec>["calls"]) => calls.filter((c) => c.op === "arc" && c.fill === C.WARM).map((c) => ({ x: c.args[0] as number, y: c.args[1] as number, a: c.alpha }));
   const lit = (b: Bitmap) => b.on.reduce((n, v) => n + v, 0);
   for (const [td, B] of [[20, B20], [2, B2]] as const) for (const [rowH, offX, offY] of [[27, 0, 0], [27, 1, 2], [27, 2, 1], [22.5, 0, 0], [22.5, 2, 2]] as const) {
@@ -192,6 +217,24 @@ describe("drawUraMonth: today stays legible (T10 verdict 5, F2)", () => {
       expect(Math.max(...others.map((p) => p.a))).toBeLessThan(1);           // today is the brightest digit
     });
   }
+  it("day kinds colour the patch, not the digit: idle 祝日 / break / weekend fields in their hue (0.42, future 0.75 of it), hours in the kind's hue; digits stay warm", () => {
+    const row = [[cell(18, { dow: 7, off: true, kind: "weekend" }), cell(19, { kind: "holiday", off: true }), cell(20, { today: true, kind: "holiday", off: true }),
+      cell(21, { future: true, kind: "break", off: true }), cell(22, { future: true }), cell(23), cell(24, { kind: "break", off: true })]];
+    const tier = (c: DayCell) => (c.d === 24 ? 4 : 0);
+    const { ctx, calls } = rec();
+    drawUraMonth(ctx, row, tier, 7 * 36, 27, 0, 0, fakeBits);
+    const inCol = (col: number) => calls.filter((c) => c.op === "arc" && (c.args[0] as number) > col * 36 && (c.args[0] as number) < (col + 1) * 36);
+    // as a set: { "<fill>@<alpha>" } — order-free
+    const hues = (col: number) => new Set(inCol(col).map((c) => `${c.fill}@${Number(c.alpha).toFixed(3)}`));
+    expect(hues(0)).toEqual(new Set([`${C.WARM}@0.600`, `${URA_KIND.weekend}@0.420`]));
+    expect(hues(1)).toEqual(new Set([`${C.WARM}@0.600`, `${URA_KIND.holiday}@0.420`]));
+    expect([...hues(2)].some((h) => h.startsWith(URA_KIND.holiday))).toBe(false);      // today: its own warm field and digit
+    expect(hues(3)).toEqual(new Set([`${C.WARM}@0.300`, `${URA_KIND.break}@0.315`]));
+    expect(hues(4)).toEqual(new Set([`${C.WARM}@0.180`, "rgba(255,236,214,.05)@1.000"]));   // a future working day as before
+    expect(hues(5)).toEqual(new Set([`${C.WARM}@0.600`, "rgba(255,236,214,.05)@1.000"]));   // a past idle working day as before
+    expect(hues(6)).toEqual(new Set([`${C.WARM}@0.950`, `${URA_KIND.break}@0.740`]));      // tier 4 on a break: 0.42 + 0.8·LV[4] in the break's hue
+  });
+
   it("today with hours keeps its hour tier under the warm hue (review I1)", () => {
     const field = (tier: number) => {
       const { ctx, calls } = rec();

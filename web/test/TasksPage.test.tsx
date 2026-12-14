@@ -24,7 +24,7 @@ function serve() {
   vi.stubGlobal("fetch", vi.fn(async (u: string) => {
     const url = String(u);
     if (url.startsWith("/api/machines")) return json([machine("macmini", "2026-10-02 14:18")]);
-    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-28", W40, [note("n1", "2026-10-01T12:00:00", { minutes: 30, task_id: "T20260915-01" })]));
+    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-27", W40, [note("n1", "2026-10-01T12:00:00", { minutes: 30, task_id: "T20260915-01" })]));
     // 404, not 500: a 500 is retried with back-off (seconds), a 404 fails at once — same UI either way
     if (url === "/api/tasks/totals") return failTotals ? json({ error: "not found" }, 404)
       : json([{ id: "T20260901-01", total_minutes: 1260, last_date: "2026-09-29" }, { id: "T20260915-01", total_minutes: 30, last_date: "2026-10-01" }]);
@@ -52,6 +52,16 @@ describe("TasksPage (#/v2/tasks)", () => {
     expect(text).toContain("本周 9/28–10/2");
     // 45 + 30 (the note) + 90 minutes = 2.75 h
     expect(text).toContain("显示 3 / 4 件 · 本周合计 2.8H");
+  });
+  it("on Sunday 10/25 本周 is W44 (Sun→Sat)", async () => {
+    vi.setSystemTime(new Date(J("2026-10-25 10:00")));
+    const { container } = page("#/v2/tasks");
+    await waitFor(() => {
+      expect(rows(container)).toHaveLength(3);
+      const weeks = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/weeks/"));
+      expect(weeks.length).toBeGreaterThan(0);
+      expect(weeks.every((u) => u.startsWith("/api/weeks/2026-W44/"))).toBe(true);
+    });
   });
   it("a row: status, code, received, name, 本周, 累计, 最近 (运行中 beats a date)", async () => {
     const { container } = page("#/v2/tasks");

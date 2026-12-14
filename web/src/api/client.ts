@@ -1,9 +1,12 @@
 import type * as T from "./types";
 import type { Prefs } from "../prefs/types";
+import { diagIdFrom, reportClientError } from "../diag/report";
+import { writeBegan, writeEnded } from "./dataChange";
 import { noteTaskBadges } from "../ui/taskBadges";
 
 export class ApiError extends Error {
-  constructor(public status: number, public body: unknown) { super(`API ${status}`); }
+  /** `diagId`: the server's number for this failure; only a 5xx has one (design 2026-11-02 §6). */
+  constructor(public status: number, public body: unknown, public diagId?: string) { super(`API ${status}`); }
 }
 /** 409: someone else changed the row. `current` is the row as it is now — refresh from it. */
 export class ConflictError<R> extends ApiError {
@@ -24,15 +27,26 @@ export class ValidationError extends ApiError {
   constructor(public issues: { path: string; message: string }[]) { super(400, { error: "invalid", issues }); }
 }
 
+/** A fetch's network failure goes on the record, then on to the caller as before. */
+const reportingFetch = (where: string, ...a: Parameters<typeof fetch>) =>
+  fetch(...a).catch((e: unknown) => { reportClientError(e, where); throw e; });
+
 let apiLang: "zh" | "ja" | "en" | null = null;
 /** v2 sets its display language here; the server then answers with data text in it (S1). */
 export function setApiLang(lang: "zh" | "ja" | "en" | null): void { apiLang = lang; }
 
 async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
+  if (method === "GET") return send<R>(method, path, body);
+  // the user's own write: the refetches around it are not new data (motion r2b 设计 §4.2「自己的写入」)
+  writeBegan();
+  try { return await send<R>(method, path, body); } finally { writeEnded(); }
+}
+
+async function send<R>(method: string, path: string, body?: unknown): Promise<R> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (apiLang) headers["X-Lang"] = apiLang;
-  const res = await fetch(path, {
+  const res = await reportingFetch(`${method} ${path.split("?")[0]}`, path, {
     method,
     headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -50,7 +64,7 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
   if (res.ok && data !== undefined) return data as R;
   // A 200 that is not JSON is an interstitial/login page, never our API.
   if (res.status === 401 || (res.ok && data === undefined)) throw new UnauthorizedError();
-  if (data === undefined) throw new ApiError(res.status, text.slice(0, 200));
+  if (data === undefined) throw new ApiError(res.status, text.slice(0, 200), diagIdFrom(res, undefined));
   // 409 is no longer only ever "someone else changed the row": deleting a 案件 answers 409
   // `{error:"linked", sessions, notes}` when something still points at it, which carries no
   // `current` and is not fixed by refreshing. Only the `conflict` shape becomes a ConflictError
@@ -58,7 +72,7 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
   // caller that doesn't recognise it reports a failure instead of reading `current` off undefined.
   if (res.status === 409 && data.error === "conflict") throw new ConflictError(data.current);
   if (res.status === 400 && Array.isArray(data.issues)) throw new ValidationError(data.issues);
-  throw new ApiError(res.status, data);
+  throw new ApiError(res.status, data, diagIdFrom(res, data));
 }
 
 const q = (s: string) => encodeURIComponent(s);
@@ -109,7 +123,7 @@ export const api = {
     request<T.ComposeOut>("PUT", `/api/reports/${q(week)}/pdf/compose/text`, body),
   /** The PDF's HTML for a draft selection (an <iframe srcdoc>): text, not JSON, so not through request(). */
   composePreview: async (week: string, lang: "zh" | "ja" | "en", items: T.ComposeItem[]): Promise<string> => {
-    const res = await fetch(`/api/reports/${q(week)}/pdf/preview?lang=${lang}`, {
+    const res = await reportingFetch(`POST /api/reports/${q(week)}/pdf/preview`, `/api/reports/${q(week)}/pdf/preview?lang=${lang}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
       credentials: "same-origin", redirect: "manual",
     });
@@ -117,7 +131,7 @@ export const api = {
     if (!res.ok) {
       const text = await res.text();
       let body: unknown; try { body = JSON.parse(text); } catch { body = text.slice(0, 200); }
-      throw new ApiError(res.status, body);
+      throw new ApiError(res.status, body, diagIdFrom(res, body));
     }
     return res.text();
   },

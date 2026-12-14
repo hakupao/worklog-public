@@ -4,7 +4,7 @@ import type { MouseEvent, ReactNode } from "react";
  *  preview column, so its controls get the room. */
 export function Item({ name, desc, children, aside, wide = false }: { name: string; desc: string; children: ReactNode; aside?: ReactNode; wide?: boolean }) {
   return (
-    <div className={`it${wide ? " wide" : ""}`}>
+    <div className={`it${wide ? " wide" : ""}`} data-lang-fade>
       <div className="nmx"><b>{name}</b><span>{desc}</span></div>
       <div className="opts">{children}</div>
       {!wide && <div>{aside}</div>}

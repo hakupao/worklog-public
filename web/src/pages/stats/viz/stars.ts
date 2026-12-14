@@ -1,6 +1,6 @@
 // 会话星图 (`stars`, lab s4): one star per session — x = its first instant across the window, y = its window minutes
 // on a log scale (1 minute to 24 hours), size = tokens, colour = the task's line colour (unlinked grey), hollow =
-// Codex. Hovering a task anywhere on the page draws its constellation (its sessions joined in time order) and drops
+// Codex, a thin outer ring = Antigravity. Hovering a task anywhere on the page draws its constellation (its sessions joined in time order) and drops
 // the others to .3. The costliest (only where amounts may show) and the longest are labelled. 里: LED dots on the
 // PITCH lattice, the static layer drawn once; the twinkle (the view's one moving thing) is a separate overlay
 // (drawTwinkleUra) that brightens only the bigger stars' cores. 表: ink discs.
@@ -61,6 +61,9 @@ export function starAt(g: StarsGeom, px: number, py: number): number | null {
   return best >= 0 && bd <= 10 ? best : null;
 }
 
+/** The gap from an Antigravity star's rim to its outer ring: in 里 dots, in 表 px. */
+const URA_RING = 1.6, OMOTE_RING = 2.5;
+
 /** Hover factor: none 1, the hovered task 1.25, the others .3. */
 const fk = (hover: string | null, task: string | null) => (hover === null ? 1 : task === hover ? 1.25 : 0.3);
 /** The days that get an x label: the first and each month's 1st. */
@@ -93,14 +96,19 @@ export function drawStarsUra(x: CanvasRenderingContext2D, st: Stars, p: Prepared
   }
   const pts: StarPt[] = [];
   for (const s of st.stars) {
-    const [cx, cy] = pos(s), k = fk(hover, s.s.task_id), col = lineColor(s.s.task_id), R = Math.ceil(s.r), hollow = s.s.agent === "codex";
+    const [cx, cy] = pos(s), k = fk(hover, s.s.task_id), col = lineColor(s.s.task_id), hollow = s.s.agent === "codex";
+    const ring = s.s.agent === "antigravity" ? s.r + URA_RING : 0, R = Math.ceil(Math.max(s.r, ring + 0.4));
     for (let di = -R; di <= R; di++) for (let dj = -R; dj <= R; dj++) {
       const d = Math.hypot(di + (cx % 1) - 0.5, dj + (cy % 1) - 0.5);
+      if (ring && Math.abs(d - ring) <= 0.4) {         // Antigravity's ring: one dim dot wide
+        L.dot(Math.floor(cx) + di, Math.floor(cy) + dj, col, Math.min(1, 0.4 * k), 0.8);
+        continue;
+      }
       if (d > s.r + 0.25 || (hollow && d < s.r - 1.1 && s.r > 1.6)) continue;
       const f = 1 - d / (s.r + 0.6);
       L.dot(Math.floor(cx) + di, Math.floor(cy) + dj, d < 0.8 && s.r > 2 ? "#fff4e2" : col, Math.min(1, (0.3 + 0.8 * f) * k * (hover === null ? 0.9 : 1)), 0.8);
     }
-    pts.push({ px: g.offX + cx * P, py: g.offY + cy * P, rp: s.r * P, cx, cy, r: s.r, col, ph: s.ph, k });
+    pts.push({ px: g.offX + cx * P, py: g.offY + cy * P, rp: Math.max(s.r, ring) * P, cx, cy, r: s.r, col, ph: s.ph, k });
   }
   for (const [s, lab] of labels(st, cost)) {        // above the star, below it when that runs off the top; kept inside
     const star = st.stars.find((z) => z.s === s)!, [cx, cy] = pos(star), half = Math.ceil((bitsFn ?? defaultBits)(lab, 8, glyph).w / 2);
@@ -171,8 +179,10 @@ export function drawStarsOmote(x: CanvasRenderingContext2D, st: Stars, p: Prepar
     x.globalAlpha = hover !== null && s.s.task_id !== hover ? 0.3 : 0.75;
     x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2);
     if (s.s.agent === "codex") { x.strokeStyle = col; x.lineWidth = 1.4; x.stroke(); } else { x.fillStyle = col; x.fill(); }
+    const ring = s.s.agent === "antigravity" ? r + OMOTE_RING : 0;
+    if (ring) { x.beginPath(); x.arc(cx, cy, ring, 0, Math.PI * 2); x.strokeStyle = col; x.lineWidth = 0.8; x.stroke(); }
     x.globalAlpha = 1;
-    pts.push({ px: cx, py: cy, rp: r, cx: 0, cy: 0, r: s.r, col, ph: s.ph, k: 1 });
+    pts.push({ px: cx, py: cy, rp: Math.max(r, ring), cx: 0, cy: 0, r: s.r, col, ph: s.ph, k: 1 });
   }
   x.font = font(600); x.textAlign = "center"; x.fillStyle = INK.t0;
   for (const [s, lab] of labels(st, cost)) {        // above the star, below it when that runs off the top; kept inside

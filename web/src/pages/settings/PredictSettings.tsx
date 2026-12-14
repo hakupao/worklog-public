@@ -7,6 +7,7 @@ import {
   HM_RE, MODE_IDS, RULE_IDS, RUNNING_OPTIONS, type ModeCfg, type ModeId, type PredictPrefs, type RuleCfg, type RuleId,
 } from "../../prefs/types";
 import { useV2 } from "../../ui/context";
+import { Listbox } from "../../ui/ov/Listbox";
 import { Item, Opt } from "./parts";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -39,7 +40,7 @@ export function PredictSettings() {
   const [drag, setDrag] = useState<number | null>(null);
   return (
     <>
-      <h2 className="grp-h">{L("settings.group.predict")}</h2>
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.predict")}</h2>
       <Item name={L("settings.predict.running.name")} desc={L("settings.predict.running.desc")}>
         {RUNNING_OPTIONS.map((m) => <Opt key={m} on={P.runningMin === m} onClick={() => put((p) => ({ ...p, runningMin: m }))}>{L("settings.predict.min", { n: m })}</Opt>)}
       </Item>
@@ -105,9 +106,8 @@ function RuleRow({ id, cfg, first, last, onChange, onMove, drag }: {
         <input type="checkbox" checked={cfg.on} onChange={(e) => onChange({ ...cfg, on: e.target.checked })} />
         <span><b>{L(`rule.${id}.name` as StrKey)}</b><small>{L(`rule.${id}.desc` as StrKey)}</small></span>
       </label>
-      <select aria-label={L("settings.predict.mode")} value={cfg.mode} onChange={(e) => onChange({ ...cfg, mode: e.target.value as RuleCfg["mode"] })}>
-        {[...MODE_IDS, "all" as const].map((m) => <option key={m} value={m}>{L(`mode.name.${m}` as StrKey)}</option>)}
-      </select>
+      <Listbox<RuleCfg["mode"]> label={L("settings.predict.mode")} value={cfg.mode} onChange={(mode) => onChange({ ...cfg, mode })}
+        options={[...MODE_IDS, "all" as const].map((m) => ({ value: m, label: L(`mode.name.${m}` as StrKey) }))} />
       <span className="params">
         {p.minMinutes !== undefined && <NumParam label={L("settings.predict.p.minMinutes")} value={p.minMinutes} lo={0} hi={600} onCommit={(v) => param({ minMinutes: v })} />}
         {p.minutes !== undefined && <NumParam label={L("settings.predict.p.minutes")} value={p.minutes} lo={1} hi={1440} onCommit={(v) => param({ minutes: v })} />}

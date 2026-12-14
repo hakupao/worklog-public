@@ -902,8 +902,9 @@ export function useDashboard(from: string, to: string) {
   return useQuery({ queryKey: keys.dashboard(from, to), queryFn: () => api.dashboard(from, to), placeholderData: keepPreviousData });
 }
 
+/** keepPreviousData: a day not loaded yet keeps the last day on screen (marked 更新中, inert) instead of a skeleton. */
 export function useDayPlan(date: string) {
-  return useQuery({ queryKey: keys.dayPlan(date), queryFn: () => api.dayPlan(date) });
+  return useQuery({ queryKey: keys.dayPlan(date), queryFn: () => api.dayPlan(date), placeholderData: keepPreviousData });
 }
 
 /** Plan writes are NOT optimistic (outside the header contract): each one waits for the server, then

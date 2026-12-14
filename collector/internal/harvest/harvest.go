@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hakupao/worklog/collector/internal/antigravity"
 	"github.com/hakupao/worklog/collector/internal/api"
 	"github.com/hakupao/worklog/collector/internal/claudecode"
 	"github.com/hakupao/worklog/collector/internal/codex"
@@ -58,10 +59,13 @@ const gapMinutes = 30
 type iterFunc func(root string, since *float64, env *rt.Env, yield func(*session.RawSession))
 
 // parsers is _PARSERS; an agent not in it is skipped.
-var parsers = map[string]iterFunc{"claude-code": claudecode.IterSessions, "codex": codex.IterSessions}
+var parsers = map[string]iterFunc{
+	"claude-code": claudecode.IterSessions, "codex": codex.IterSessions, "antigravity": antigravity.IterSessions,
+}
 
 func defaultRoots(env *rt.Env) []Root {
-	return []Root{{"claude-code", claudecode.DefaultRoot(env.Home)}, {"codex", codex.DefaultRoot(env.Home)}}
+	return []Root{{"claude-code", claudecode.DefaultRoot(env.Home)}, {"codex", codex.DefaultRoot(env.Home)},
+		{"antigravity", antigravity.DefaultRoot(env.Home)}}
 }
 
 // sinceEpoch is time.time() - days * 86400.
@@ -173,6 +177,8 @@ func Run(cfg *config.Config, st Store, roots []Root, sum Summarizer, sinceDays *
 	}
 	known := candidates(tasks)
 	flavour := pypath.HostFlavour(env.GOOS)
+	wt := loadWorktrees(cfg)
+	defer saveWorktrees(wt, env)
 	statePath := cfg.StatePath()
 	state := LoadState(statePath)
 	now := epoch(env.Now())
@@ -203,7 +209,7 @@ func Run(cfg *config.Config, st Store, roots []Root, sum Summarizer, sinceDays *
 		if e, ok := session.EndedAt(raw.Messages); ok {
 			end = &e
 		}
-		taskID, method := link.Decide(raw.Cwd, start, end, known, cfg.Projects, flavour)
+		taskID, method := link.Decide(linkCwd(wt, raw.Cwd, cfg, flavour), start, end, known, cfg.Projects, flavour)
 		// The log moved but says nothing new: the server has this exact record, so only the
 		// bookmark moves on.
 		in := fingerprintInput(raw, taskID, method)
@@ -220,6 +226,7 @@ func Run(cfg *config.Config, st Store, roots []Root, sum Summarizer, sinceDays *
 		}
 		todo = append(todo, candidate{agent, key, raw, taskID, method, fp})
 	})
+	saveWorktrees(wt, env)
 	if err := saveStates(cfg, state, cs, env); err != nil {
 		return res, err
 	}

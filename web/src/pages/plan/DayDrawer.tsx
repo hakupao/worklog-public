@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutFlip } from "../../motion/flip";
 import { api } from "../../api/client";
 import type { DayPlan, DayPlanItem, DayPlanItemPatch, DayStatus } from "../../api/types";
 import { InlineEdit } from "../../components/InlineEdit";
@@ -10,6 +11,8 @@ import { hmOf, mdOf } from "../../predict/time";
 import { useV2 } from "../../ui/context";
 import { PolishMark } from "../../ui/PolishMark";
 import { lineColor } from "../../ui/palette";
+import { Confirm } from "../../ui/ov/Confirm";
+import { ActionBar, OvBtn, OvHead, OvRow, OvRows, WrapTitle } from "../../ui/ov/parts";
 import { applyDelta, Chips } from "./Chips";
 import type { DayRow } from "./layout";
 import type { PlOpen } from "./state";
@@ -17,33 +20,34 @@ import { useChosen, useFresh, usePlanQueue, type QueueOpts } from "./write";
 
 const STATUSES: DayStatus[] = ["done", "partial", "none"];
 
-/** One 今日安排 item in the glass drawer (prototype page-plan.html renderDay, plus the old DayItem's actions): its
- *  text, 判定 (automatic or yours), 案件, 具体要求, order, the AI's verdict with the sessions it cites, and 删除. */
+/** One 今日安排 item in the drawer (prototype page-plan.html renderDay, plus the old DayItem's actions; overlays B: the
+ *  kind as the kicker, the editable text as the title, ruled rows, 删除 in the action bar): its text, 判定 (automatic
+ *  or yours), 案件, 具体要求, order, the AI's verdict with the sessions it cites, and 删除. */
 export function DayDrawer({ plan, row, failed, retry, onClose, setOpen }: {
   /** undefined while the day loads (or when it failed: `failed`). */
   plan: DayPlan | null | undefined; row: DayRow | undefined; failed: boolean; retry: () => void; onClose: () => void; setOpen: (o: PlOpen) => void;
 }) {
   const { lang } = useV2();
   const it = row?.item;
+  const kicker = t(lang, "pl.d.dayKind", { d: plan ? mdOf(plan.date) : "" });
   return (
-    <div className="dw pl-dw" style={{ "--lc": it?.tasks[0] ? lineColor(it.tasks[0].id) : "#ffad3a" } as CSSProperties}>
-      <div className="dw-h">
-        <span className="kind">{t(lang, "pl.d.dayKind", { d: plan ? mdOf(plan.date) : "" })}</span>
-        <span className="grow" />
-        <button type="button" className="ib lg2-fill" aria-label={t(lang, "common.close")} onClick={onClose}>×</button>
-      </div>
-      <div className="dw-b">
-        {it && plan && row
-          ? <Body plan={plan} row={row} onClose={onClose} setOpen={setOpen} />
-          : plan === undefined && failed
-          ? <p className="mute" role="alert">{t(lang, "pl.d.loadFailed")} <button type="button" className="fb lg2-fill" onClick={retry}>{t(lang, "tl.retry")}</button></p>
-          : <p className="mute" role="status">{t(lang, plan === undefined ? "pl.d.loading" : "pl.d.notFound")}</p>}
-      </div>
+    <div className="dw ov-dw pl-dw" style={{ "--lc": it?.tasks[0] ? lineColor(it.tasks[0].id) : "#ffad3a" } as CSSProperties}>
+      {it && plan && row
+        ? <Body kicker={kicker} plan={plan} row={row} onClose={onClose} setOpen={setOpen} />
+        : <>
+            <OvHead kicker={kicker} wrap onClose={onClose} />
+            <div className="dw-b">
+              {plan === undefined && failed
+                ? <p className="mute" role="alert">{t(lang, "pl.d.loadFailed")} <button type="button" className="fb" onClick={retry}>{t(lang, "tl.retry")}</button></p>
+                : <p className="mute" role="status">{t(lang, plan === undefined ? "pl.d.loading" : "pl.d.notFound")}</p>}
+            </div>
+          </>}
     </div>
   );
 }
 
-function Body({ plan, row, onClose, setOpen }: { plan: DayPlan; row: DayRow; onClose: () => void; setOpen: (o: PlOpen) => void }) {
+/** The head is drawn here, not by the drawer: the title's save goes through this body's queue (one queue per drawer). */
+function Body({ kicker, plan, row, onClose, setOpen }: { kicker: string; plan: DayPlan; row: DayRow; onClose: () => void; setOpen: (o: PlOpen) => void }) {
   const { lang } = useV2();
   const queue = usePlanQueue(), fresh = useFresh();
   const it = row.item;
@@ -68,36 +72,43 @@ function Body({ plan, row, onClose, setOpen }: { plan: DayPlan; row: DayRow; onC
     }
     return last;
   });
+  // §8: rows that come and go with a save (期限, 顺序, the evidence list) glide and fade
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutFlip(body, [it, row], { rows: (c) => c.querySelectorAll(":scope > .ov-rows > .ov-row, :scope > .ev") });
   return (
     <>
-      <InlineEdit ariaLabel={t(lang, "pl.d.title")} className="dw-title" value={it.text}
-        onSave={async (v) => {
-          if (v.trim() === "") { toast.info(t(lang, "pl.d.titleEmpty")); return; }
-          // a failure stays in the field with the draft (InlineEdit says why), not lost behind a toast (preflight R4)
-          if (v.trim() !== it.text) await save({ text: v.trim() }, { rethrow: true });
-        }}
-        display={<span>{it.text}</span>} />
-      <PolishMark meta={it._polish?.text} entity="day_plan_item" entityId={it.id} field="text" />
-      {it.plan_item_id && (
-        <button type="button" className="fb lg2-fill from" onClick={() => setOpen({ kind: "item", id: it.plan_item_id! })}>{t(lang, "pl.d.fromPlan")}</button>
-      )}
-      <div className="fields">
-        <span className="k">{t(lang, "pl.d.status")}</span>
-        <Verdict it={it} save={save} />
-        <span className="k">{t(lang, "pl.d.tasks")}</span>
-        <Chips tasks={it.tasks} onEscape={onClose} onChange={(d) => queue(() => {
-          const cur = fresh.day(plan.date, it.id) ?? it;
-          return api.patchDayPlanItem(it.id, cur.updated_at, { task_ids: applyDelta(cur.tasks.map((x) => x.id), d) });
-        }, { key: JSON.stringify(d) })} />
-        <span className="k">{t(lang, "pl.d.detail")}</span>
-        <Detail it={it} save={save} />
-        <span className="k">{t(lang, "pl.d.order")}</span>
-        <span className="opts">
-          <button type="button" className="fb lg2-fill" disabled={idx <= 0} onClick={() => void move(-1)}>{t(lang, "pl.d.up")}</button>
-          <button type="button" className="fb lg2-fill" disabled={idx < 0 || idx >= plan.items.length - 1} onClick={() => void move(1)}>{t(lang, "pl.d.down")}</button>
-        </span>
+      <OvHead kicker={kicker} wrap onClose={onClose} edit={<>
+        <InlineEdit ariaLabel={t(lang, "pl.d.title")} value={it.text}
+          onSave={async (v) => {
+            if (v.trim() === "") { toast.info(t(lang, "pl.d.titleEmpty")); return; }
+            // a failure stays in the field with the draft (InlineEdit says why), not lost behind a toast (preflight R4)
+            if (v.trim() !== it.text) await save({ text: v.trim() }, { rethrow: true });
+          }}
+          display={<WrapTitle text={it.text} />} />
+        <PolishMark meta={it._polish?.text} entity="day_plan_item" entityId={it.id} field="text" />
+      </>} />
+      <div ref={body} className="dw-b">
+        {it.plan_item_id && (
+          <div className="dw-sub"><button type="button" className="fb from" onClick={() => setOpen({ kind: "item", id: it.plan_item_id! })}>{t(lang, "pl.d.fromPlan")}</button></div>
+        )}
+        <OvRows>
+          <OvRow label={t(lang, "pl.d.status")}><Verdict it={it} save={save} /></OvRow>
+          <OvRow label={t(lang, "pl.d.tasks")}>
+            <Chips tasks={it.tasks} onEscape={onClose} onChange={(d) => queue(() => {
+              const cur = fresh.day(plan.date, it.id) ?? it;
+              return api.patchDayPlanItem(it.id, cur.updated_at, { task_ids: applyDelta(cur.tasks.map((x) => x.id), d) });
+            }, { key: JSON.stringify(d) })} />
+          </OvRow>
+          <OvRow label={t(lang, "pl.d.detail")}><Detail it={it} save={save} /></OvRow>
+          <OvRow label={t(lang, "pl.d.order")}>
+            <span className="opts">
+              <button type="button" className="fb" disabled={idx <= 0} onClick={() => void move(-1)}>{t(lang, "pl.d.up")}</button>
+              <button type="button" className="fb" disabled={idx < 0 || idx >= plan.items.length - 1} onClick={() => void move(1)}>{t(lang, "pl.d.down")}</button>
+            </span>
+          </OvRow>
+        </OvRows>
+        <Evidence row={row} />
       </div>
-      <Evidence row={row} />
       <Delete it={it} date={plan.date} queue={queue} onClose={onClose} />
     </>
   );
@@ -175,7 +186,7 @@ function Evidence({ row }: { row: DayRow }) {
   );
 }
 
-/** 删除这条: one confirm step in place (the 案件 drawer's pattern); Esc backs out of it. */
+/** 删除这条, in the action bar: asks in the shared Confirm (a window above the drawer; Esc closes only it). */
 function Delete({ it, date, queue, onClose }: {
   it: DayPlanItem; date: string;
   /** The drawer's own queue: a delete waits for a save still in flight and then carries its fresh updated_at. */
@@ -184,27 +195,22 @@ function Delete({ it, date, queue, onClose }: {
   const { lang } = useV2();
   const fresh = useFresh();
   const [step, setStep] = useState<"idle" | "confirm" | "busy">("idle");
-  const cancel = useRef<HTMLButtonElement>(null), trigger = useRef<HTMLButtonElement>(null), prev = useRef(step);
-  useEffect(() => {
-    if (step === "confirm") cancel.current?.focus();
-    else if (step === "idle" && prev.current !== "idle") trigger.current?.focus();
-    prev.current = step;
-  }, [step]);
+  const trigger = useRef<HTMLButtonElement>(null);
   const go = async () => {
     setStep("busy");
     const ok = await queue(async () => { await api.deleteDayPlanItem(it.id, (fresh.day(date, it.id) ?? it).updated_at); return true; });
-    if (ok) { toast.info(t(lang, "pl.d.deleted")); onClose(); } else setStep("idle");
+    // the confirm closes with the drawer (one commit: the drawer's focus return runs after the confirm's)
+    setStep("idle");
+    if (ok) { toast.info(t(lang, "pl.d.deleted")); onClose(); }
   };
   return (
-    <div className="danger">
-      {step === "idle"
-        ? <button ref={trigger} type="button" className="fb lg2-fill warn" onClick={() => setStep("confirm")}>{t(lang, "pl.d.delete")}</button>
-        : <span className="opts" role="alertdialog" aria-label={t(lang, "pl.d.delConfirm")}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (step === "confirm") setStep("idle"); } }}>
-            <span className="mute">{t(lang, "pl.d.delConfirm")}</span>
-            <button type="button" className="fb lg2-fill pri warn" disabled={step === "busy"} onClick={() => void go()}>{t(lang, "pl.d.delDo")}</button>
-            <button ref={cancel} type="button" className="fb lg2-fill" disabled={step === "busy"} onClick={() => setStep("idle")}>{t(lang, "pl.d.delCancel")}</button>
-          </span>}
+    <div className="dw-acts">
+      <ActionBar>
+        {/* focused on click (Safari does not): the confirm hands focus back to what had it at open */}
+        <OvBtn ref={trigger} kind="danger" onClick={() => { trigger.current?.focus(); setStep("confirm"); }}>{t(lang, "pl.d.delete")}</OvBtn>
+      </ActionBar>
+      <Confirm open={step !== "idle"} title={t(lang, "ov.confirm.delete")} message={<>{t(lang, "pl.d.delConfirm")}<br /><b>{t(lang, "ov.confirm.undo")}</b></>}
+        confirmLabel={t(lang, "pl.d.delDo")} busy={step === "busy"} onCancel={() => setStep("idle")} onConfirm={() => void go()} />
     </div>
   );
 }

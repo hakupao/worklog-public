@@ -203,7 +203,7 @@ describe("hover tips (表)", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  it("日历热力: the day under the pointer — 9/21 is week 4 (of 5, 42px each from x 90), Monday", async () => {
+  it("日历热力: the day under the pointer — 9/21 is week 4 (of 5 Sunday-first weeks, 42px each from x 90), Monday = row 1 (39px rows from y 42)", async () => {
     applyWorld("omote");
     const drawn = boxes("sv-cal", 306, 354);
     serve();
@@ -211,11 +211,11 @@ describe("hover tips (表)", () => {
     const sec = await viewOf("日历热力");
     const cv = await waitFor(() => sec.querySelector<HTMLCanvasElement>("canvas.sv-cal")!);
     await waitFor(() => expect(drawn.get(cv)?.length).toBeGreaterThan(0));
-    fireEvent.pointerMove(cv, { clientX: 100 + 90 + 3 * 42 + 5, clientY: 50 + 42 + 5 });
+    fireEvent.pointerMove(cv, { clientX: 100 + 90 + 3 * 42 + 5, clientY: 50 + 42 + 39 + 5 });
     expect(tip().querySelector(".h")!.textContent).toBe("2026-09-21（一）");
     expect(tip().querySelector(".m")!.textContent).toBe("09:00–05:00 · 墙钟 6h · 累计 8h · ×3");
     expect(tip().querySelector(".s")!.textContent).toBe("5 个会话");
-    fireEvent.pointerMove(cv, { clientX: 100 + 90 + 5, clientY: 50 + 42 + 5 });              // Monday 8/31: before the range
+    fireEvent.pointerMove(cv, { clientX: 100 + 90 + 5, clientY: 50 + 42 + 39 + 5 });         // Monday 8/31: before the range
     expect(screen.queryByRole("tooltip")).toBeNull();
     act(() => { fireEvent.pointerLeave(cv); });
   });

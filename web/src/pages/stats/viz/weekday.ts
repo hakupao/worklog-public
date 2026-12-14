@@ -1,18 +1,18 @@
 // 星期均值 (`weekday`): average wall clock per weekday, as an ECharts pictorial dot bar (lab e6).
 import { hours } from "../../../lib/format";
 import type { Lang, World } from "../../../prefs/types";
-import { weekdayOf } from "./day";
+import { dowSun } from "./day";
 import { busiest, glow, lab, tipHtml, type EChartsOptionLike } from "./echarts-theme";
 import { tv } from "./strings";
 import type { DayAgg } from "./wall";
 
-/** Per weekday (0 = Monday … 6 = Sunday): `n` = that weekday's 5:00 days in the range, idle ones included (perDay
+/** Per weekday (0 = Sunday … 6 = Saturday): `n` = that weekday's 5:00 days in the range, idle ones included (perDay
  *  emits every day); `avg` = their wall-clock minutes ÷ n, null for a weekday the range does not reach. */
 export interface WeekdayAvg { avg: (number | null)[]; n: number[] }
 
 export function deriveWeekday(days: readonly DayAgg[]): WeekdayAvg {
   const sum = new Array<number>(7).fill(0), n = new Array<number>(7).fill(0);
-  for (const d of days) { const w = weekdayOf(d.date); sum[w] += d.union; n[w] += 1; }
+  for (const d of days) { const w = dowSun(d.date); sum[w] += d.union; n[w] += 1; }
   return { avg: sum.map((s, w) => (n[w] ? s / n[w] : null)), n };
 }
 
@@ -43,7 +43,7 @@ export function weekdayOption(world: World, w: WeekdayAvg, names: readonly strin
           itemStyle: {
             color: om ? (i === best ? "#0b1626" : "#0f1c2e") : (i === best ? "#ffe2b8" : "#ffad3a"),
             ...(i === best ? glow(world, "#ffe2b8", 10) : glow(world, "#ffad3a", 5)),
-            opacity: i >= 5 ? 0.6 : 1,
+            opacity: i === 0 || i === 6 ? 0.6 : 1,
           },
         })) },
     ],

@@ -1,6 +1,8 @@
 // 5:00 days (U15) on the Tokyo wall clock. Times are epoch ms; JST is a fixed UTC+9 (no DST), so everything reads
 // UTC fields of a shifted instant and never depends on the host's time zone (see src/lib/jst.ts).
 
+import { weekOfDate } from "../../../lib/jst";
+
 export const DAY_MS = 86_400_000;
 export const HOUR_MS = 3_600_000;
 const JST = 9 * HOUR_MS;
@@ -39,21 +41,19 @@ export function clockHour(ms: number): number {
   return Math.floor((((ms + JST) % DAY_MS) + DAY_MS) % DAY_MS / HOUR_MS);
 }
 
-/** 0 = Monday … 6 = Sunday. */
-export function weekdayOf(date: string): number {
-  return (new Date(utcDay(date)).getUTCDay() + 6) % 7;
+/** 0 = Sunday … 6 = Saturday (weeks run Sunday first; a new name so no caller keeps the old Monday = 0). */
+export function dowSun(date: string): number {
+  return new Date(utcDay(date)).getUTCDay();
 }
 
-export function weekMonday(date: string): string {
-  return addDays(date, -weekdayOf(date));
+/** The Sunday opening the week of `date`. */
+export function weekStart(date: string): string {
+  return addDays(date, -dowSun(date));
 }
 
-/** ISO-8601 week ("2026-W40"): the week belongs to the year of its Thursday. */
-export function isoWeekKey(date: string): string {
-  const thursday = utcDay(weekMonday(date)) + 3 * DAY_MS;
-  const year = new Date(thursday).getUTCFullYear();
-  const week = Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * DAY_MS)) + 1;
-  return `${year}-W${String(week).padStart(2, "0")}`;
+/** The week key ("2026-W44") of `date`: lib/jst's Sunday-first rule. */
+export function weekKey(date: string): string {
+  return weekOfDate(date);
 }
 
 /** [a, b) cut at every 05:00, each piece tagged with its 5:00 day. */

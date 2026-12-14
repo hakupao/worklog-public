@@ -6,7 +6,8 @@ import { REFRESH_MS } from "../src/pages/now/useNowData";
 import { ReportPage } from "../src/pages/ReportPage";
 import { J } from "../src/predict/fixtures";
 import { applyWorld } from "../src/world/store";
-import { V2TestProvider } from "./helpers";
+import { optionText } from "../src/pages/report/RangeXlsx";
+import { pickOption, V2TestProvider } from "./helpers";
 import { fail, preview, rpServer } from "./rp-serve";
 
 const ink = (el: Element) => [...el.querySelectorAll(".ink")].map((e) => e.textContent).join("|");
@@ -194,6 +195,9 @@ describe("ReportPage — control line", () => {
   });
 });
 
+/** a week as its picker row reads (the Listbox shows labels, not values) */
+const wk = (w: string) => optionText("zh", w);
+
 describe("ReportPage — range xlsx panel", () => {
   it("↓ xlsx opens the range panel: defaults first week with data … last week, the export language", async () => {
     serve(["2026-W40"], {}, {}, { first: "2026-W30", last: "2026-W40" });
@@ -202,8 +206,8 @@ describe("ReportPage — range xlsx panel", () => {
     fireEvent.click(dlKey(container)!);
     const panel = await screen.findByRole("dialog", { name: "导出 xlsx" });
     expect(container.querySelector(".rp-ctl a.key.pri")).toBeNull();
-    expect(await within(panel).findByLabelText("起始周")).toHaveValue("2026-W30");
-    expect(within(panel).getByLabelText("结束周")).toHaveValue("2026-W40");
+    expect(await within(panel).findByLabelText("起始周")).toHaveValue(wk("2026-W30"));
+    expect(within(panel).getByLabelText("结束周")).toHaveValue(wk("2026-W40"));
     expect(within(panel).getByRole("link", { name: "下载" })).toHaveAttribute("href", "/api/reports/range/xlsx?from=2026-W30&to=2026-W40&lang=ja");
   });
 
@@ -214,15 +218,15 @@ describe("ReportPage — range xlsx panel", () => {
     fireEvent.click(dlKey(container)!);
     const panel = await screen.findByRole("dialog", { name: "导出 xlsx" });
     // default from = max(first, last − 51 weeks): 2025-W41 … 2026-W40 is exactly 52 weeks, downloadable
-    expect(await within(panel).findByLabelText("起始周")).toHaveValue("2025-W41");
+    expect(await within(panel).findByLabelText("起始周")).toHaveValue(wk("2025-W41"));
     expect(within(panel).getByRole("link", { name: "下载" })).toHaveAttribute("href", "/api/reports/range/xlsx?from=2025-W41&to=2026-W40&lang=ja");
-    fireEvent.change(within(panel).getByLabelText("起始周"), { target: { value: "2025-W01" } });   // 92 weeks
+    pickOption(within(panel).getByLabelText("起始周"), wk("2025-W01"));   // 92 weeks
     expect(within(panel).queryByRole("link", { name: "下载" })).toBeNull();
     expect(within(panel).getByText("最多 52 周")).toBeInTheDocument();
-    fireEvent.change(within(panel).getByLabelText("起始周"), { target: { value: "2026-W39" } });
+    pickOption(within(panel).getByLabelText("起始周"), wk("2026-W39"));
     fireEvent.click(within(panel).getByRole("button", { name: "EN" }));
     expect(within(panel).getByRole("link", { name: "下载" })).toHaveAttribute("href", "/api/reports/range/xlsx?from=2026-W39&to=2026-W40&lang=en");
-    fireEvent.change(within(panel).getByLabelText("结束周"), { target: { value: "2026-W38" } });
+    pickOption(within(panel).getByLabelText("结束周"), wk("2026-W38"));
     expect(within(panel).getByText("起始周晚于结束周")).toBeInTheDocument();
   });
 
@@ -234,7 +238,7 @@ describe("ReportPage — range xlsx panel", () => {
     const panel = await screen.findByRole("dialog", { name: "导出 xlsx" });
     const outer = vi.fn(); window.addEventListener("keydown", outer);
     fireEvent.keyDown(panel, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull());
     expect(outer).not.toHaveBeenCalled();
     window.removeEventListener("keydown", outer);
   });
@@ -247,8 +251,12 @@ describe("ReportPage — range xlsx panel", () => {
     const panel = await screen.findByRole("dialog", { name: "导出 xlsx" });
     fireEvent.pointerDown(await within(panel).findByLabelText("起始周"));
     expect(screen.getByRole("dialog", { name: "导出 xlsx" })).toBeInTheDocument();
+    // a press on a week row: its popup is portalled to <body>, outside the panel's box, yet inside (a layer above it)
+    fireEvent.click(within(panel).getByLabelText("起始周"));
+    fireEvent.pointerDown(screen.getAllByRole("option")[0]);
+    expect(screen.getByRole("dialog", { name: "导出 xlsx" }).dataset.ov).not.toBe("exit");   // not closing either
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull());
   });
 });
 
@@ -268,7 +276,7 @@ describe("ReportPage — range xlsx panel: focus, Esc, failures", () => {
     expect(key).toHaveAttribute("aria-expanded", "true");
     expect(key.getAttribute("aria-controls")).toBe(panel.id);
     fireEvent.keyDown(await within(panel).findByLabelText("起始周"), { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull());
     expect(document.activeElement).toBe(key);
     expect(key).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(key);
@@ -276,7 +284,7 @@ describe("ReportPage — range xlsx panel: focus, Esc, failures", () => {
     const outer = vi.fn(); window.addEventListener("keydown", outer);
     key.focus();
     fireEvent.keyDown(key, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull());
     expect(outer).not.toHaveBeenCalled();
     window.removeEventListener("keydown", outer);
   });
@@ -294,7 +302,7 @@ describe("ReportPage — range xlsx panel: focus, Esc, failures", () => {
     const { container } = page("#/v2/report");
     await waitFor(() => expect(dlKey(container)).not.toBeNull());
     clickDownload(await panelLink(container));
-    expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "导出 xlsx" })).toBeNull());
     expect(document.activeElement).toBe(dlKey(container));
   });
 
@@ -327,8 +335,8 @@ describe("ReportPage — range xlsx panel: focus, Esc, failures", () => {
     await within(panel).findByLabelText("起始周");
     const live = panel.querySelector(".why[role=status]")!;
     expect(live.textContent).toBe("");
-    fireEvent.change(within(panel).getByLabelText("结束周"), { target: { value: "2026-W38" } });
-    fireEvent.change(within(panel).getByLabelText("起始周"), { target: { value: "2026-W40" } });
+    pickOption(within(panel).getByLabelText("结束周"), wk("2026-W38"));
+    pickOption(within(panel).getByLabelText("起始周"), wk("2026-W40"));
     expect(panel.querySelector(".why[role=status]")).toBe(live);
     expect(live.textContent).toBe("起始周晚于结束周");
   });
@@ -574,6 +582,22 @@ describe("ReportPage — export language and PDF", () => {
     await waitFor(() => expect(ink(container.querySelector(".rp-ctl [role=status]")!)).toBe("今天的 PDF 额度已用完，请明天再试"));
   });
 
+  it("a failed PDF shows the server's number after the message; the busy message keeps it too", async () => {
+    const s = serve(["2026-W40"]);
+    const { container } = page("#/v2/report");
+    await waitFor(() => expect(dlKey(container)).not.toBeNull());
+    const key = () => container.querySelector<HTMLButtonElement>(".rp-ctl button.key.pri.pdf")!;
+    s.failNext((m, u) => (m === "GET" && u.startsWith("/api/reports/2026-W40/pdf?")
+      ? new Response(JSON.stringify({ error: "pdf failed", diag_id: "E7K2A" }), { status: 502, headers: { "Content-Type": "application/json" } }) : null));
+    fireEvent.click(key());
+    await waitFor(() => expect(ink(container.querySelector(".rp-ctl [role=status]")!)).toBe("PDF 生成失败 · E7K2A"));
+    s.failNext((m, u) => (m === "GET" && u.startsWith("/api/reports/2026-W40/pdf?")
+      ? new Response(JSON.stringify({ error: "pdf busy", diag_id: "BUSY1" }), { status: 503, headers: { "Retry-After": "20", "Content-Type": "application/json" } }) : null));
+    await waitFor(() => expect(key().disabled).toBe(false));
+    fireEvent.click(key());
+    await waitFor(() => expect(ink(container.querySelector(".rp-ctl [role=status]")!)).toBe("PDF 服务繁忙，请 20 秒后再试 · BUSY1"));
+  });
+
   describe("↓ PDF checks the composition first", () => {
     const view = (o: Partial<ComposeOut> = {}): ComposeOut => ({
       week: "2026-W40", inherited: false, updated_at: "t", items: [], text: { summary: ["■ x"], days: {} }, edited: false,
@@ -595,14 +619,14 @@ describe("ReportPage — export language and PDF", () => {
         served({ "2026-W40/ja": view({ stale }) });
         const { container, unmount } = page("#/v2/report");
         await click(container);
-        await waitFor(() => expect(container.querySelector(".cmp-ask")?.textContent).toContain("被隐藏的案件可能还在文字里"));
+        await waitFor(() => expect(document.querySelector(".cmp-ask")?.textContent).toContain("被隐藏的案件可能还在文字里"));
         expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/reports/2026-W40/pdf/compose?lang=ja")).toBe(true);
         expect(pdfFetches()).toBe(0);
         expect(container.querySelector<HTMLButtonElement>(".rp-ctl button.key.pri.pdf")).not.toBeDisabled();
-        expect(container.querySelector(".cmp-ask a.key.pri")!.getAttribute("href")).toBe("#/v2/report/2026-W40/pdf");
-        fireEvent.click([...container.querySelectorAll<HTMLButtonElement>(".cmp-ask button")].find((b) => b.textContent?.includes("仍然下载"))!);
+        expect(document.querySelector(".cmp-ask a.ov-btn.p")!.getAttribute("href")).toBe("#/v2/report/2026-W40/pdf");
+        fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".cmp-ask button")].find((b) => b.textContent?.includes("仍然下载"))!);
         await waitFor(() => expect(pdfFetches()).toBe(1));
-        expect(container.querySelector(".cmp-ask")).toBeNull();
+        await waitFor(() => expect(document.querySelector(".cmp-ask")).toBeNull());
         unmount(); vi.unstubAllGlobals();
       }
     });
@@ -613,8 +637,21 @@ describe("ReportPage — export language and PDF", () => {
       await waitFor(() => expect(dlKey(container)).not.toBeNull());
       fireEvent.click(screen.getByRole("button", { name: "EN" }));
       await click(container);
-      await waitFor(() => expect(container.querySelector(".cmp-ask")).not.toBeNull());
+      await waitFor(() => expect(document.querySelector(".cmp-ask")).not.toBeNull());
       expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/reports/2026-W40/pdf/compose?lang=en")).toBe(true);
+    });
+
+    it("the ask is a B window: focus on its first cell, Esc cancels it (nothing downloads), focus back on ↓ PDF", async () => {
+      served({ "2026-W40/ja": view({ stale: { selection: true, inputs: false } }) });
+      const { container } = page("#/v2/report");
+      await click(container);
+      const ask = await screen.findByRole("alertdialog");
+      expect(ask.classList.contains("ov-win")).toBe(true);
+      expect(document.activeElement).toBe(ask.querySelector(".ov-bar .ov-btn"));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(document.querySelector(".cmp-ask")).toBeNull());
+      expect(pdfFetches()).toBe(0);
+      expect(document.activeElement).toBe(container.querySelector(".rp-ctl button.key.pri.pdf"));
     });
 
     it("never blocks: text up to date, no text, no composition (404), or a failed check → downloads at once", async () => {
@@ -627,7 +664,7 @@ describe("ReportPage — export language and PDF", () => {
         const { container, unmount } = page("#/v2/report");
         await click(container);
         await waitFor(() => expect(pdfFetches()).toBe(1));
-        expect(container.querySelector(".cmp-ask")).toBeNull();
+        expect(document.querySelector(".cmp-ask")).toBeNull();
         unmount(); vi.unstubAllGlobals();
       }
     });

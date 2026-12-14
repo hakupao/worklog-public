@@ -17,14 +17,19 @@ import { PolishMark } from "../../ui/PolishMark";
 import { machineLabel } from "../../ui/machine";
 import { lineColor } from "../../ui/palette";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
+import { Confirm } from "../../ui/ov/Confirm";
+import { ActionBar, FigStrip, OvBtn, OvHead, OvRow, OvRows } from "../../ui/ov/parts";
 import { elapsed, taskCode } from "../now/format";
 import { linkedTask, suggestTasks } from "./rows";
 import { reportWriteError } from "../writeError";
+import { diagIdOf, withDiag } from "../../diag/report";
 export { reportWriteError };
 
 const hm = (m: number) => elapsed(m * 60_000);
-/** The session drawer's content (prototype page-timeline.html:440-480): what it was, its 案件 (link, change,
- *  unlink, or a new 案件), and its facts. `day` is the day it was opened from (its share of a cross-day session). */
+/** The head kicker's id: the first 9 characters (ids are hashes); the full one is the drawer's ID row. */
+export const shortId = (id: string) => id.slice(0, 9);
+/** The session drawer's content (prototype page-timeline.html:440-480; overlays B mockup: head, figures, ruled rows,
+ *  action bar): what it was, its 案件 (link, change, unlink, or a new 案件), and its facts. `day` is the day it was opened from (its share of a cross-day session). */
 export function SessionDrawer({ s, day, tasks, pool, live, onClose, dir, onDir, sameDir }: {
   s: Session; day: string | null; tasks: Record<string, Task>; pool: Session[]; live: boolean; onClose: () => void;
   /** 只看此目录: the page's filter and its setter. */
@@ -38,51 +43,53 @@ export function SessionDrawer({ s, day, tasks, pool, live, onClose, dir, onDir, 
   // the day's share only when opened from a day; from the cross-week list it is the whole session (R8)
   const mins = day ? s.minutes_on_day ?? s.minutes_effective : s.minutes_effective;
   const tok = sumTokens([s]);
+  const cost = s.tokens?.cost_usd != null ? `${fmtMoney(s.tokens.cost_usd, lang)}${s.tokens.cost_partial ? "*" : ""}` : "--";
   return (
-    <div className="dw" style={{ "--lc": lineColor(k) } as CSSProperties}>
-      <div className="dw-h">
-        {k && <TaskBadge id={k} height={BADGE_H.drawer} />}
-        <span className="code">{taskCode(k)}</span>
-        <span className="id">{s.id}</span>
-        {live && <span className="live">● {t(lang, "tl.row.live")}</span>}
-        {s.hidden === 1 && <span className="hidtag">{t(lang, "tl.row.hidden")}</span>}
-        <span className="grow" />
-        <button type="button" className="ib lg2-fill" aria-label={t(lang, "common.close")} onClick={onClose}>×</button>
-      </div>
+    <div className={`dw ov-dw${task ? "" : " un"}`} style={{ "--lc": lineColor(k) } as CSSProperties}>
+      <OvHead kicker={`${t(lang, "ov.kick.session")} · ${shortId(s.id)}`} wrap title={task ? task.title : t(lang, "tl.p.unTitle")} onClose={onClose} />
       <div className="dw-b">
-        {task
-          ? <h2 className="dw-title">{task.title}</h2>
-          : <h2 className="dw-title warn">{t(lang, "tl.p.unTitle")}</h2>}
-        <div className="dw-when">
-          <b>{t(lang, "tl.p.when", { d: mdOf(date), w: t(lang, `tl.dow.${weekdayOfDate(date)}` as StrKey), t: `${hmOf(a)}–${hmOf(b)}` })}</b> · {machineLabel(s.machine)} · {t(lang, "tl.p.min", { n: mins })}
+        <div className="dw-sub">
+          {k && <TaskBadge id={k} height={BADGE_H.drawer} />}
+          <span className="code">{taskCode(k)}</span>
+          <div className="dw-when">
+            <b>{t(lang, "tl.p.when", { d: mdOf(date), w: t(lang, `tl.dow.${weekdayOfDate(date)}` as StrKey), t: `${hmOf(a)}–${hmOf(b)}` })}</b> · {machineLabel(s.machine)} · {t(lang, "tl.p.min", { n: mins })}
+            {live && <span className="live"> ● {t(lang, "tl.row.live")}</span>}
+            {s.hidden === 1 && <span className="hidtag">{t(lang, "tl.row.hidden")}</span>}
+          </div>
         </div>
-        <LinkBox s={s} k={k} tasks={tasks} pool={pool} mins={mins} />
-        <div className="fields">
-          <span className="k">{t(lang, "tl.p.iv")}</span>
-          <span className="ivs">
-            {(s.active_intervals?.length ? s.active_intervals : [[s.started_at, s.ended_at] as [string, string]]).map(([x, y]) => (
-              <span key={x} className="iv">{hmOf(Date.parse(x))}–{hmOf(Date.parse(y))}</span>
-            ))}
-          </span>
-          <span className="k">{t(lang, "tl.p.mach")}</span><span>{s.machine} · {s.agent}</span>
-          <span className="k">{t(lang, "tl.p.dir")}</span><span className="mono" title={s.cwd}>{s.cwd || "--"}</span>
-          {s.cwd && <><span /><DirBox cwd={s.cwd} active={dir === s.cwd} onDir={onDir} sameDir={sameDir} /></>}
-          <span className="k">{t(lang, "tl.p.turns")}</span><span className="num">{s.turns}</span>
-          <span className="k">{t(lang, "tl.p.cost")}</span>
-          <span className="num">{s.tokens?.cost_usd != null ? `${fmtMoney(s.tokens.cost_usd, lang)}${s.tokens.cost_partial ? "*" : ""}` : "--"}</span>
-          {tok.tokens > 0 && <>
-            <span className="k">{t(lang, "tl.p.tokens")}</span>
-            <span className="num">{t(lang, "tl.p.tok", { n: compactCount(tok.tokens) })}{tok.subagentTokens > 0 ? ` · ${t(lang, "tl.p.subagent", { p: Math.round((tok.subagentTokens / tok.tokens) * 100) })}` : ""}</span>
-          </>}
-          <span className="k">{t(lang, "tl.p.hours")}</span>
-          <HoursEdit s={s} mins={mins} />
-        </div>
+        <FigStrip figs={[
+          { value: hm(mins), label: t(lang, "tl.p.worked") },
+          { value: String(s.turns), label: t(lang, "tl.p.turns") },
+          { value: cost, label: t(lang, "tl.p.cost") },
+          { value: tok.tokens > 0 ? compactCount(tok.tokens) : "--", label: t(lang, "tl.p.tokens") },
+        ]} />
+        <OvRows>
+          <LinkBox s={s} k={k} tasks={tasks} pool={pool} mins={mins} />
+          <OvRow label={t(lang, "tl.p.iv")}>
+            <span className="ivs">
+              {(s.active_intervals?.length ? s.active_intervals : [[s.started_at, s.ended_at] as [string, string]]).map(([x, y]) => (
+                <span key={x} className="iv">{hmOf(Date.parse(x))}–{hmOf(Date.parse(y))}</span>
+              ))}
+            </span>
+          </OvRow>
+          <OvRow label={t(lang, "tl.p.mach")}><span className="mono">{s.machine} · {s.agent}</span></OvRow>
+          <OvRow label={t(lang, "tl.p.dir")}>
+            <span className="mono path" title={s.cwd}>{s.cwd || "--"}</span>
+            {s.cwd && <DirBox cwd={s.cwd} active={dir === s.cwd} onDir={onDir} sameDir={sameDir} />}
+          </OvRow>
+          {/* the figure is the glanceable count; the row keeps today's full line with the subagent share */}
+          {tok.tokens > 0 && (
+            <OvRow label={t(lang, "tl.p.tokens")}>
+              <span className="num">{t(lang, "tl.p.tok", { n: compactCount(tok.tokens) })}{tok.subagentTokens > 0 ? ` · ${t(lang, "tl.p.subagent", { p: Math.round((tok.subagentTokens / tok.tokens) * 100) })}` : ""}</span>
+            </OvRow>
+          )}
+          <OvRow label={t(lang, "tl.p.hours")}><HoursEdit s={s} mins={mins} /></OvRow>
+          <OvRow label={t(lang, "tl.p.id")}><span className="mono id">{s.id}</span></OvRow>
+        </OvRows>
         <h3>{t(lang, "tl.p.sum")}<span className="grow" /></h3>
         <SummaryEdit s={s} />
-        <div className="acts">
-          <HideButton s={s} onHidden={onClose} />
-        </div>
       </div>
+      <ActionBar><HideButton s={s} onHidden={onClose} /></ActionBar>
     </div>
   );
 }
@@ -141,15 +148,16 @@ function HideButton({ s, onHidden }: { s: Session; onHidden: () => void }) {
       toast.info(t(lang, "tl.p.hiddenDone"), {
         label: t(lang, "tl.p.undo"),
         // the hide's own answer carries the fresh updated_at; the row from before would 409 against it
-        onClick: () => { void patch.mutateAsync({ id: row.id, updatedAt: row.updated_at, patch: { hidden: false } }).catch((e) => toast.error(t(lang, e instanceof ConflictError ? "tl.p.conflict" : "tl.p.undoFailed"))); },
+        onClick: () => { void patch.mutateAsync({ id: row.id, updatedAt: row.updated_at, patch: { hidden: false } }).catch((e) => toast.error(withDiag(t(lang, e instanceof ConflictError ? "tl.p.conflict" : "tl.p.undoFailed"), diagIdOf(e)))); },
       }, 10_000);
     } catch (err) { reportWriteError(lang, err); } finally { busy.current = false; }
   };
-  return <button type="button" className="fb lg2-fill" onClick={() => void run()}>{t(lang, s.hidden ? "tl.p.unhide" : "tl.p.hide")}</button>;
+  return <OvBtn kind="primary" onClick={() => void run()}>{t(lang, s.hidden ? "tl.p.unhide" : "tl.p.hide")}</OvBtn>;
 }
 
-/** 关联: suggestions for an unlinked session (same directory), the full picker (TaskSelect: any open task,
- *  未关联, or ＋ 新建案件…), and 解除关联 for a linked one. Every change is one PATCH of task_id. */
+/** 关联, the first ruled row (overlays §5: no box inside the drawer): suggestions for an unlinked session (same
+ *  directory), the full picker (TaskSelect: any open task, 未关联, or ＋ 新建案件…), and 解除关联 for a linked one.
+ *  Every change is one PATCH of task_id. */
 function LinkBox({ s, k, tasks, pool, mins }: { s: Session; k: string | null; tasks: Record<string, Task>; pool: Session[]; mins: number }) {
   const { lang } = useV2();
   const patch = usePatchSession();
@@ -158,7 +166,7 @@ function LinkBox({ s, k, tasks, pool, mins }: { s: Session; k: string | null; ta
   // The picker replaces its button: focus goes onto it (so Esc / blur — TaskSelect's onExit — work at once)
   // and back to the button however it is left (the old SessionCard's F5).
   useEffect(() => {
-    if (picking) { wasPicking.current = true; box.current?.querySelector("select")?.focus(); }
+    if (picking) { wasPicking.current = true; box.current?.querySelector<HTMLElement>("[role=combobox]")?.focus(); }
     else if (wasPicking.current) { wasPicking.current = false; pickBtn.current?.focus(); }
   }, [picking]);
   const sug = k ? [] : suggestTasks(s, pool, tasks);
@@ -176,45 +184,46 @@ function LinkBox({ s, k, tasks, pool, mins }: { s: Session; k: string | null; ta
     }
   };
   return (
-    <div ref={box} className={`link${k ? "" : " warn"}`}>
-      <div className="lk">{t(lang, "tl.p.task")}<span className="grow" />
-        {k && <span className="mute">{t(lang, s.link_method === "manual" ? "tl.p.manual" : "tl.p.auto")}</span>}
-      </div>
-      {k
-        ? <a className="cur" href={`#/v2/tasks/${encodeURIComponent(k)}`} aria-label={t(lang, "tk.row", { c: taskCode(k), t: tasks[k].title })}>
-            <TaskBadge id={k} height={BADGE_H.chip} /><span>{tasks[k].title}</span></a>
-        : <p className="hint">{t(lang, sug.length ? "tl.p.unHintSug" : "tl.p.unHint", { m: mins, dir: dirName(s.cwd) })}</p>}
-      {sug.length > 0 && (
-        <div className="opts">
-          {sug.map((id) => (
-            <button key={id} type="button" className="opt lg2-fill sug" style={{ "--lc": lineColor(id) } as CSSProperties} aria-label={t(lang, "tk.row", { c: taskCode(id), t: tasks[id].title })} onClick={() => void link(id)}>
-              <i /><TaskBadge id={id} height={BADGE_H.chip} /><span>{tasks[id].title}</span><em>{t(lang, "tl.p.sug")}</em>
-            </button>
-          ))}
+    <OvRow label={t(lang, "tl.p.task")}>
+      <div ref={box} className={`link${k ? "" : " warn"}`}>
+        {k
+          ? <div className="lk"><a className="cur" href={`#/v2/tasks/${encodeURIComponent(k)}`} aria-label={t(lang, "tk.row", { c: taskCode(k), t: tasks[k].title })}>
+              <TaskBadge id={k} height={BADGE_H.chip} /><span>{tasks[k].title}</span></a>
+              <span className="mute">{t(lang, s.link_method === "manual" ? "tl.p.manual" : "tl.p.auto")}</span></div>
+          : <p className="hint">{t(lang, sug.length ? "tl.p.unHintSug" : "tl.p.unHint", { m: mins, dir: dirName(s.cwd) })}</p>}
+        {sug.length > 0 && (
+          <div className="opts">
+            {sug.map((id) => (
+              <button key={id} type="button" className="opt lg2-fill sug" style={{ "--lc": lineColor(id) } as CSSProperties} aria-label={t(lang, "tk.row", { c: taskCode(id), t: tasks[id].title })} onClick={() => void link(id)}>
+                <i /><TaskBadge id={id} height={BADGE_H.chip} /><span>{tasks[id].title}</span><em>{t(lang, "tl.p.sug")}</em>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="opts acts-row">
+          {picking
+            ? <TaskSelect value={k} onChange={(v) => void link(v)} onExit={() => setPicking(false)} defaultProject={dirName(s.cwd)} />
+            : <button ref={pickBtn} type="button" className="fb lg2-fill" onClick={() => setPicking(true)}>{t(lang, k ? "tl.p.change" : "tl.p.pick")}</button>}
+          {k && !picking && <button type="button" className="fb lg2-fill" onClick={() => void link(null)}>{t(lang, "tl.p.unlink")}</button>}
         </div>
-      )}
-      <div className="opts acts-row">
-        {picking
-          ? <TaskSelect value={k} onChange={(v) => void link(v)} onExit={() => setPicking(false)} defaultProject={dirName(s.cwd)} />
-          : <button ref={pickBtn} type="button" className="fb lg2-fill" onClick={() => setPicking(true)}>{t(lang, k ? "tl.p.change" : "tl.p.pick")}</button>}
-        {k && !picking && <button type="button" className="fb lg2-fill" onClick={() => void link(null)}>{t(lang, "tl.p.unlink")}</button>}
       </div>
-    </div>
+    </OvRow>
   );
 }
 
 /** The old DirectoryMenu's two actions, in the drawer: 只看此目录 (the page's filter) and hiding this week's
- *  not-hidden sessions in the directory — one PATCH each, in order (useHideSessions), after a confirm step. */
+ *  not-hidden sessions in the directory — one PATCH each, in order (useHideSessions), after the shared Confirm (P11:
+ *  non-delete wording; it stays open through the batch with 进行中 n/m, both cells disabled). */
 function DirBox({ cwd, active, onDir, sameDir }: { cwd: string; active: boolean; onDir: (cwd: string | null) => void; sameDir: Session[] | null }) {
   const { lang } = useV2();
   const hide = useHideSessions();
   const [step, setStep] = useState<"idle" | "confirm" | { done: number; total: number }>("idle");
-  const alive = useRef(true), cancelBtn = useRef<HTMLButtonElement>(null), first = useRef<HTMLButtonElement>(null), prev = useRef(step);
+  const alive = useRef(true), first = useRef<HTMLButtonElement>(null), trigger = useRef<HTMLButtonElement>(null), prev = useRef(step);
   useEffect(() => () => { alive.current = false; }, []);
-  // the confirm step takes focus on 取消 (the old dialog's); leaving it gives focus back to the row of buttons
+  // The confirm hands focus back to its trigger (focused on click). After a batch the trigger can be disabled (nothing
+  // left to hide) and focus would fall to <body>: then the row's first button takes it, as the inline step did.
   useEffect(() => {
-    if (step === "confirm") cancelBtn.current?.focus();
-    else if (step === "idle" && prev.current !== "idle") first.current?.focus();
+    if (step === "idle" && prev.current !== "idle" && trigger.current?.disabled !== false) first.current?.focus();
     prev.current = step;
   }, [step]);
   const n = sameDir?.length ?? 0;
@@ -231,21 +240,17 @@ function DirBox({ cwd, active, onDir, sameDir }: { cwd: string; active: boolean;
         const n = (err as HideSessionsAuthError).hiddenBeforeExpiry ?? 0;
         toast.info(n > 0 ? t(lang, "tl.dir.expired", { n }) : t(lang, "tl.dir.expired0"));
       }
-      else toast.error(t(lang, "tl.dir.failed"));
+      else toast.error(withDiag(t(lang, "tl.dir.failed"), diagIdOf(err)));
     } finally { if (alive.current) setStep("idle"); }
   };
-  if (typeof step === "object") return <span className="opts" role="status">{t(lang, "tl.dir.progress", { a: step.done, b: step.total })}</span>;
-  if (step === "confirm") return (
-    <span className="opts" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setStep("idle"); } }}>
-      <span className="mute">{t(lang, "tl.dir.confirm", { n })}</span>
-      <button type="button" className="fb lg2-fill pri" onClick={() => void run()}>{t(lang, "tl.dir.do")}</button>
-      <button ref={cancelBtn} type="button" className="fb lg2-fill" onClick={() => setStep("idle")}>{t(lang, "tl.dir.cancel")}</button>
-    </span>
-  );
   return (
     <span className="opts">
       <button ref={first} type="button" className="fb lg2-fill" aria-pressed={active} onClick={() => onDir(active ? null : cwd)}>{t(lang, active ? "tl.dir.off" : "tl.dir.only")}</button>
-      {sameDir && <button type="button" className="fb lg2-fill warn" disabled={n === 0} onClick={() => setStep("confirm")}>{t(lang, "tl.dir.hideAll", { n })}</button>}
+      {sameDir && <button ref={trigger} type="button" className="fb lg2-fill warn" disabled={n === 0}
+        onClick={() => { trigger.current?.focus(); setStep("confirm"); }}>{t(lang, "tl.dir.hideAll", { n })}</button>}
+      <Confirm open={step !== "idle"} danger={false} title={t(lang, "ov.confirm.hide")} message={t(lang, "tl.dir.confirm", { n: typeof step === "object" ? step.total : n })}
+        confirmLabel={t(lang, "tl.dir.do")} busy={typeof step === "object" ? step : false}
+        onCancel={() => setStep("idle")} onConfirm={() => void run()} />
     </span>
   );
 }

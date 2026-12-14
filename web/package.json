@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:demo": "tsc -p demo",
     "shots:v2": "node scripts/v2-shots.mjs",
+    "shots:ov": "node scripts/overlay-shots.mjs",
     "check:m": "node scripts/m-overflow.mjs"
   },
   "dependencies": {

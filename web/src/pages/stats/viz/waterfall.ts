@@ -9,7 +9,7 @@ import type { Glyph } from "../../../prefs/types";
 import { mdOf } from "../../../predict/time";
 import { C } from "../../../ui/palette";
 import { hours } from "../../../lib/format";
-import { cutDays, dayStartMs, DAY_MS, HOUR_MS, weekdayOf } from "./day";
+import { cutDays, dayStartMs, DAY_MS, HOUR_MS, dowSun } from "./day";
 import { clock5 } from "./fmt";
 import { medians } from "./headlines";
 import type { DayAgg, Seg } from "./wall";
@@ -21,7 +21,7 @@ export interface WaterRow { day: DayAgg; dow: number; pieces: Piece[] }
 export interface Waterfall { rows: WaterRow[]; maxSum: number; start: number | null; end: number | null }
 
 export function deriveWaterfall(segs: readonly Seg[], days: readonly DayAgg[]): Waterfall {
-  const rows = days.map((day): WaterRow => ({ day, dow: weekdayOf(day.date), pieces: [] }));
+  const rows = days.map((day): WaterRow => ({ day, dow: dowSun(day.date), pieces: [] }));
   const at = new Map(rows.map((r) => [r.day.date, r]));
   for (const g of segs) for (const p of cutDays(g.a, g.b)) at.get(p.date)?.pieces.push({ a: p.a, b: p.b, c: g.ids.length });
   const { start, end } = medians(days);
@@ -91,7 +91,7 @@ export function drawWaterfallUra(x: CanvasRenderingContext2D, wf: Waterfall, g: 
   wf.rows.forEach((row, ri) => {
     const j0 = GT + ri * RH, d = row.day;
     if ((row.dow === 0 && ri < n - 3) || ri === n - 1) text(mdOf(d.date), GL - 3, j0 - 2, "right", ri === n - 1 ? 0.8 : 0.42, ri === n - 1 ? C.WARM : C.AMBER);
-    else if (row.dow >= 5) { dot(GL - 4, j0, C.WARM, 0.4, 0); dot(GL - 5, j0, C.WARM, 0.4, 0); }
+    else if (row.dow === 0 || row.dow === 6) { dot(GL - 4, j0, C.WARM, 0.4, 0); dot(GL - 5, j0, C.WARM, 0.4, 0); }
     const { cov, dep } = binRow(row, cols);
     for (let b = 0; b < cols; b++) {
       const i = GL + b, edge = b === 0 || Math.floor(b * binH) !== Math.floor((b - 1) * binH);
@@ -131,7 +131,7 @@ export function drawWaterfallOmote(x: CanvasRenderingContext2D, wf: Waterfall, g
   const mx = Math.max(1, wf.maxSum), bx = x1 + 10, bw = GR * U - 14;
   wf.rows.forEach((row, ri) => {
     const y = y0 + ri * rh, d = row.day, ds = dayStartMs(d.date);
-    if (row.dow >= 5) { x.fillStyle = "rgba(15,28,46,.03)"; x.fillRect(x0, y, x1 - x0, rh); }
+    if (row.dow === 0 || row.dow === 6) { x.fillStyle = "rgba(15,28,46,.03)"; x.fillRect(x0, y, x1 - x0, rh); }
     if ((row.dow === 0 && ri < n - 3) || ri === n - 1) {
       x.fillStyle = ri === n - 1 ? INK.t1 : INK.t2; x.textAlign = "right";
       x.fillText(mdOf(d.date), x0 - 6, y + rh);

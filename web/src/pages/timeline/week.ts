@@ -13,7 +13,7 @@ export interface BandTrack {
   sessions: SnapSession[]; cov: Float32Array; minutes: number; running: boolean;
 }
 export interface Band {
-  date: string; /** 1 = Monday … 7 = Sunday */ dow: number; isToday: boolean;
+  date: string; /** the band's column in its Sun→Sat week: 0 = Sunday … 6 = Saturday */ col: number; isToday: boolean;
   /** The server's day total: not-hidden sessions' share of the day plus the day's notes. */
   minutes: number; cost: number; costPartial: boolean;
   /** 工作时间: the day's wall clock (parallel sessions once); `minutes` is the 累计 beside it (user 10/9) */
@@ -62,6 +62,7 @@ export function layoutWeek(i: WeekInput): WeekLayout {
   const today = snap.date, nowMin = Math.round((i.now - dayStart(today)) / MIN);
 
   // Weekdays always; Saturday / Sunday only when something happened (a weekend band with nothing on it is noise).
+  // The days come Sun→Sat, so this drops a leading Sunday and / or a trailing Saturday.
   const shown = days.filter((d) => weekdayOfDate(d.date) <= 5 || d.sessions.length > 0 || d.notes.length > 0);
   let first = Infinity, last = -Infinity;
   for (const d of shown) {
@@ -92,7 +93,7 @@ export function layoutWeek(i: WeekInput): WeekLayout {
     for (const k of order) if (k !== null && !legend.includes(k)) legend.push(k);
     if (order.includes(null) && !legend.includes(null)) legend.push(null);
     return {
-      date: d.date, dow: weekdayOfDate(d.date), isToday: d.date === today, minutes: d.minutes, wall: d.wall_minutes ?? d.minutes,
+      date: d.date, col: weekdayOfDate(d.date) % 7, isToday: d.date === today, minutes: d.minutes, wall: d.wall_minutes ?? d.minutes,
       cost: ss.reduce((n, x) => n + costOn(x, d.date), 0), costPartial: ss.some((x) => x.costPartial),
       tracks: order.map((taskId) => {
         const mine = ss.filter((x) => x.taskId === taskId);

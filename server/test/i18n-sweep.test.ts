@@ -2,9 +2,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SOURCES } from "../src/i18n/registry";
-import { POLISH_TRIES, SWEEP_LIMIT, findStale, runSweep } from "../src/i18n/sweep";
+import { POLISH_TRIES, REFUSAL_TRIES, SWEEP_LIMIT, findStale, runSweep } from "../src/i18n/sweep";
 import { fakeAnthropic } from "./fake-anthropic";
 import { resetDb } from "./helpers";
+import { localize } from "../src/i18n/store";
 
 const E = env as any;
 const db = () => E.DB as D1Database;
@@ -338,5 +339,67 @@ describe("sweep D1 budget (Workers Free: 50 statements per invocation)", () => {
     const r = await runSweep({ ...E, DB, ANTHROPIC_API_KEY: "k" }, { client: fakeAnthropic((u) => trp(textOf(u))), now: T0, cleanup: true });
     expect(r.stopped).toBe(true);
     expect(seen.n).toBeLessThanOrEqual(50);
+  });
+});
+
+describe("refusal give-up", () => {
+  beforeEach(resetDb);
+  const refusal = () => new Response(JSON.stringify({
+    id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "cannot" }],
+    stop_reason: "refusal", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }),
+    { status: 200, headers: { "content-type": "application/json" } });
+  const FAR = "9999-12-31T00:00:00.000Z";
+  const at = (i: number) => new Date(T0.getTime() + i * 3_600_000 * 2);
+  const sweep = (client: any, now: Date, onFail?: any) =>
+    runSweep({ ...E, ANTHROPIC_API_KEY: "k" }, { client, now, onFail, only: { entity: "task", entity_id: "T1" } });
+
+  it("a refusal backs off normally below REFUSAL_TRIES, then parks at the far-future timestamp", async () => {
+    await addTask("T1", "拒否される");
+    for (let i = 1; i < REFUSAL_TRIES; i++) {
+      await sweep(fakeAnthropic(refusal), at(i));
+      const r = await row("T1");
+      expect(r.attempts).toBe(i);
+      expect(r.next_try_at).toBe(new Date(at(i).getTime() + Math.min(5 * 2 ** (i - 1), 60) * 60_000).toISOString());
+    }
+    await sweep(fakeAnthropic(refusal), at(REFUSAL_TRIES));
+    expect(await row("T1")).toMatchObject({ attempts: REFUSAL_TRIES, next_try_at: FAR });
+    expect(await findStale(db(), "9998-01-01T00:00:00.000Z", 30)).toEqual([]);
+  });
+
+  it("a changed text retries at once with attempts reset; display shows the original while given up", async () => {
+    await addTask("T1", "拒否される");
+    for (let i = 1; i <= REFUSAL_TRIES; i++) await sweep(fakeAnthropic(refusal), at(i));
+    const [shown] = await localize(db(), "en", "task", [{ id: "T1", title: "拒否される" }], ["title"]);
+    expect(shown.title).toBe("拒否される");
+    await db().prepare("UPDATE tasks SET title='直した' WHERE id='T1'").run();
+    expect((await findStale(db(), T0.toISOString(), 30)).map((x) => [x.text, x.attempts])).toEqual([["直した", 0]]);
+    await sweep(fakeAnthropic((u) => trp(textOf(u))), at(0));
+    expect(await row("T1")).toMatchObject({ source_text: "直した", attempts: 0, next_try_at: null });
+  });
+
+  it("clearing next_try_at releases a given-up row", async () => {
+    await addTask("T1", "拒否される");
+    for (let i = 1; i <= REFUSAL_TRIES; i++) await sweep(fakeAnthropic(refusal), at(i));
+    await db().prepare("UPDATE translations SET next_try_at = NULL WHERE entity_id='T1'").run();
+    expect(await findStale(db(), T0.toISOString(), 30)).toHaveLength(1);
+  });
+
+  it("a non-refusal format failure and an API error keep the 60 min cap, never give up", async () => {
+    await addTask("T1", "ふぉーまっと");
+    for (let i = 1; i <= REFUSAL_TRIES + 2; i++) {
+      await sweep(fakeAnthropic(() => ({ nonsense: true })), at(i));
+      expect((await row("T1")).next_try_at).toBe(new Date(at(i).getTime() + Math.min(5 * 2 ** (i - 1), 60) * 60_000).toISOString());
+    }
+    await sweep(fakeAnthropic(() => new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow" } }), { status: 429 })), at(20));
+    const r = await row("T1");
+    expect(r.attempts).toBe(REFUSAL_TRIES + 3);
+    expect(r.next_try_at).toBe(new Date(at(20).getTime() + 60 * 60_000).toISOString());
+  });
+
+  it("onFail learns whether the item was given up", async () => {
+    await addTask("T1", "拒否される");
+    const seen: boolean[] = [];
+    for (let i = 1; i <= REFUSAL_TRIES; i++) await sweep(fakeAnthropic(refusal), at(i), (_it: unknown, _e: unknown, gaveUp: boolean) => seen.push(gaveUp));
+    expect(seen).toEqual([false, false, false, false, true]);
   });
 });

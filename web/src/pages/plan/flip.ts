@@ -18,11 +18,13 @@ export function useFlip(on: boolean): number {
     mq.addEventListener("change", h);
     return () => mq.removeEventListener("change", h);
   }, []);
+  // the 动效 switch reaches here through a prefs re-render, read fresh each render
+  const off = reduce || reducedMotion();
   useEffect(() => {
-    if (!on || reduce) { setN(0); return; }
+    if (!on || off) { setN(0); return; }
     const id = setInterval(() => { if (!document.hidden) setN((x) => x + 1); }, FLIP_MS);
     return () => clearInterval(id);
-  }, [on, reduce]);
+  }, [on, off]);
   return n;
 }
 

@@ -11,6 +11,7 @@ import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
 import { useTip } from "../../ui/TipHost";
 import { elapsed, taskCode } from "./format";
 import { MAX_PLAN_ROWS, planRows, shownPlanRows, type PlanRow } from "./plan";
+import { TipK } from "../../ui/Tip";
 
 /** The row's lamp: green done, amber partly, unlit not yet (the board's lamp grammar; the pixel font has no ✓). */
 const LAMP = { done: "live", partial: "amber", none: "" } as const;
@@ -82,7 +83,7 @@ function PlanItemRow({ r, unseen }: { r: PlanRow; unseen: boolean }) {
         {k && <><TaskBadge id={k} height={BADGE_H.tip} /><span className="code" style={{ "--lc": lc } as CSSProperties}>{taskCode(k)}</span></>}
         <span>{r.text}</span>
       </div>
-      <div className="m">{t(lang, `now.plan.st.${r.status}` as StrKey)} · {t(lang, "now.plan.today", { t: r.minutes ? elapsed(r.minutes * 60_000) : "--" })}</div>
+      <TipK>{t(lang, `now.plan.st.${r.status}` as StrKey)} · {t(lang, "now.plan.today", { t: r.minutes ? elapsed(r.minutes * 60_000) : "--" })}</TipK>
       <div className="s">{prog}</div>
       {r.detail && <div className="s">{r.detail}</div>}
       {r.note && <div className="s">{r.note}</div>}
@@ -95,7 +96,8 @@ function PlanItemRow({ r, unseen }: { r: PlanRow; unseen: boolean }) {
       {k ? <TaskBadge id={k} height={BADGE_H.row} /> : <Led tier={1} fit text={[{ t: taskCode(null), kind: "dim" }]} />}
       <span className="nm"><Led tier={1} clip className="fill" task={k} text={r.text} /></span>
       <span className="end"><Led tier={2} fit text={r.minutes ? elapsed(r.minutes * 60_000) : "--"} /></span>
-      <span className="nm"><Led ui tier={2} clip className="fill" text={progSegs} /></span>
+      {/* the AI's words are data: that line switches in the language data wave (§6), the fallback sentences with the UI */}
+      <span className="nm"><Led ui={r.progress.kind !== "ai"} tier={2} clip className="fill" text={progSegs} /></span>
     </div>
   );
 }

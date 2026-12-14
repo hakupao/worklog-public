@@ -67,33 +67,33 @@ describe("hours24 — wall clock per JST clock hour (from segments, split at clo
 describe("weekday — average wall clock per weekday (÷ that weekday's 5:00 days in the range, idle days included)", () => {
   it("fixture over a week: Mon 360, Tue 90, the idle days 0; one day of each", () => {
     const w = deriveWeekday(WEEK);
-    expect(w.avg).toEqual([360, 90, 0, 0, 0, 0, 0]);
+    expect(w.avg).toEqual([0, 360, 90, 0, 0, 0, 0]);   // Sunday first
     expect(w.n).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
   it("two weeks of days: the denominator counts idle days (Mon 360 over two Mondays = 180)", () => {
     const w = deriveWeekday(perDay(prepare({ ...VIZ, range: { from: "2026-09-21", to: "2026-10-04" } })));
-    expect(w.avg).toEqual([180, 45, 0, 0, 0, 0, 0]);
+    expect(w.avg).toEqual([0, 180, 45, 0, 0, 0, 0]);
     expect(w.n).toEqual([2, 2, 2, 2, 2, 2, 2]);
   });
   it("a weekday absent from the range: null, not 0 / 0", () => {
     const w = deriveWeekday(perDay(prep));
-    expect(w.avg).toEqual([360, 90, null, null, null, null, null]);
-    expect(w.n).toEqual([1, 1, 0, 0, 0, 0, 0]);
+    expect(w.avg).toEqual([null, 360, 90, null, null, null, null]);
+    expect(w.n).toEqual([0, 1, 1, 0, 0, 0, 0]);
   });
   it("option: a silent dim track under the clipped value bars; weekends at .6; the busiest weekday lit; 里 circles / 表 rects", () => {
-    const names = ["一", "二", "三", "四", "五", "六", "日"], w = deriveWeekday(WEEK);
+    const names = ["日", "一", "二", "三", "四", "五", "六"], w = deriveWeekday(WEEK);
     const o = weekdayOption("ura", w, names, "zh");
     expect((o.yAxis as { data: string[] }).data).toEqual(names);
     const [track, val] = series(o);
     expect([track.type, track.silent, val.type, val.symbolClip, val.symbol]).toEqual(["pictorialBar", true, "pictorialBar", true, "circle"]);
     const d = val.data as { value: number; itemStyle: { color: unknown; opacity?: number } }[];
-    expect(d.map((x) => x.value)).toEqual([6, 1.5, 0, 0, 0, 0, 0]);
-    expect(d.map((x) => x.itemStyle.opacity)).toEqual([1, 1, 1, 1, 1, 0.6, 0.6]);
-    expect(d[0].itemStyle.color).toBe("#ffe2b8");
-    expect(d[1].itemStyle.color).toBe("#ffad3a");
+    expect(d.map((x) => x.value)).toEqual([0, 6, 1.5, 0, 0, 0, 0]);
+    expect(d.map((x) => x.itemStyle.opacity)).toEqual([0.6, 1, 1, 1, 1, 1, 0.6]);   // Sunday and Saturday
+    expect(d[1].itemStyle.color).toBe("#ffe2b8");
+    expect(d[2].itemStyle.color).toBe("#ffad3a");
     const om = series(weekdayOption("omote", w, names, "zh"));
     expect(om[1].symbol).toBe("rect");
-    expect((om[1].data as { itemStyle: { color: unknown } }[]).map((x) => x.itemStyle.color).slice(0, 2)).toEqual(["#0b1626", "#0f1c2e"]);
+    expect((om[1].data as { itemStyle: { color: unknown } }[]).map((x) => x.itemStyle.color).slice(1, 3)).toEqual(["#0b1626", "#0f1c2e"]);
   });
 });
 

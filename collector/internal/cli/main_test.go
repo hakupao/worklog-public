@@ -87,7 +87,7 @@ func TestUsageErrorsExit2BeforeTheConfigIsRead(t *testing.T) {
 		{[]string{"frobnicate"}, "No such command 'frobnicate'."},
 		{[]string{"plan", "frobnicate"}, "No such command 'frobnicate'."},
 		{[]string{"-h"}, "No such option: -h"},
-		{[]string{"--version"}, "No such option: --version"},
+		{[]string{"--versions"}, "No such option: --versions"},
 		{[]string{"ls", "x"}, "Got unexpected extra argument (x)"},
 		{[]string{"ls", "x", "y"}, "Got unexpected extra arguments (x y)"},
 		{[]string{"ls", "--all=1"}, "Option '--all' does not take a value."},

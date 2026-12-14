@@ -38,8 +38,8 @@ describe("StatsPage — control line", () => {
     fireEvent.click(keys[1]);
     expect(window.location.hash).toBe("#/v2/stats?range=week");
     expect(window.history.length).toBe(len);
-    await waitFor(() => expect(ink(container.querySelector(".st-ctl")!)).toContain("2026-09-28 〜 2026-10-02"));
-    expect(calls).toContain("/api/dashboard?from=2026-09-28&to=2026-10-02");
+    await waitFor(() => expect(ink(container.querySelector(".st-ctl")!)).toContain("2026-09-27 〜 2026-10-02"));   // Fri 10/2: the week from Sunday 9/27
+    expect(calls).toContain("/api/dashboard?from=2026-09-27&to=2026-10-02");
     expect(screen.getByRole("button", { name: "本周" }).getAttribute("aria-pressed")).toBe("true");
     // 今天 is one day: the range text is the date alone
     fireEvent.click(screen.getByRole("button", { name: "今天" }));

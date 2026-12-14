@@ -16,6 +16,7 @@ import { useWorld } from "../../world/store";
 import { ListBar } from "./ListBar";
 import { None, Partial, Sub } from "./parts";
 import { ledgerRows, unlinkedOf, weekRows, type LedgerRow, type WeekRow } from "./sections";
+import { TipK } from "../../ui/Tip";
 
 export const taskHref = (id: string) => `#/v2/tasks/${encodeURIComponent(id)}`;
 /** The server's 未关联 key (server/src/dashboard/stats.ts UNLINKED) in the page's language; other keys are data. */
@@ -104,7 +105,7 @@ function WeekLine({ w, frac }: { w: WeekRow; frac: number }) {
   const body = (
     <>
       <div className="h">{`${w.week} · ${dates}${w.partial ? ` · ${t(lang, "st.w.part")}` : ""}`}</div>
-      <div className="m">{hours(w.minutes)}</div>
+      <TipK>{hours(w.minutes)}</TipK>
       {projects && <div className="s">{projects}</div>}
     </>
   );

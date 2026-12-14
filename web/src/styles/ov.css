@@ -1,0 +1,518 @@
+/* Overlay layer: the legacy tokens (styles.css :root, used by InlineEdit) follow the WORLD,
+   never the OS scheme (C1) — an OS in dark mode used to paint 表's dialog black and the toast black-on-black.
+   Desktop: 里 is the default (no data-world), 表 overrides. Mobile: light = 表 grammar, dark = 里 grammar.
+   Z map (low to high): 15 #wov | 19-20 dock, simp | 24 scrim | 26 drawer | 27 note (spare: the 补记 panel is a Window since
+   Task 6) | 30 window (dialog, confirm, 补记, xlsx range, listbox) | 32 popover
+   | 34 tip | 50 #wbeam (transition) | 60 toast. Literals 15/19/20/50 stay in v2.css. */
+html.v2,html.m{--z-scrim:24;--z-drawer:26;--z-window:30;--z-popover:32;--z-tip:34;--z-toast:60}
+
+/* 里 — surface #07080a family, ink warm cream, amber accent */
+html.v2,html.v2[data-world=ura],html.m[data-m-theme=dark]{
+  --color-bg:#07080a;--color-surface:#0b0c0f;--color-surface-raised:#101216;--color-border:#3a3228;
+  --color-text:#f0e2cc;--color-text-muted:#a99c86;--color-accent:#ffb547;--color-accent-contrast:#07080a;
+  --color-warning:#ffb547;--color-warning-bg:#2a2008;--color-danger:#ff8a78;--color-danger-bg:#2a120e;
+  color-scheme:dark
+}
+/* 表 — paper #fbfbfa, ink #0f1c2e, teal accent */
+html.v2[data-world=omote],html.m,html.m[data-m-theme=light]{
+  --color-bg:#f3f3f1;--color-surface:#fbfbfa;--color-surface-raised:#fbfbfa;--color-border:#d5dae1;
+  --color-text:#0f1c2e;--color-text-muted:#5b6878;--color-accent:#0e7c86;--color-accent-contrast:#ffffff;
+  --color-warning:#b8790a;--color-warning-bg:#fdf3dc;--color-danger:#b8322a;--color-danger-bg:#fbe6e3;
+  color-scheme:light
+}
+html.m[data-m-theme=dark]{color-scheme:dark}
+
+/* ---------- B grammar「板上开窗」(Task 2; values from b-family.html + Global Constraints) ----------
+   Square, opaque, 1px frame, 2px rules around head and action bar, ruled 86px-label rows (spec §2; the mockup's 84px
+   is the approximation). Colours are --ov-* per world, so the structure below is written once for both shells.
+   LED is not CSS's business: parts.tsx swaps the lit roles to canvases on 里 desktop; mobile dark keeps the type. */
+html.v2,html.v2[data-world=ura],html.m[data-m-theme=dark]{
+  --ov-bg:#07080a;--ov-tex:radial-gradient(circle,rgba(255,236,214,.05) 1px,transparent 1.3px);--ov-fg:#f0e2cc;
+  --ov-frame:rgba(255,181,71,.5);--ov-shadow:0 30px 60px -20px #000;--ov-rule:rgba(255,181,71,.55);--ov-line:rgba(255,181,71,.14);
+  --ov-cell:rgba(255,181,71,.2);--ov-scrim:rgba(0,0,0,.5);--ov-lbl:#a3784a;--ov-k:#ffb547;--ov-k-glow:0 0 6px rgba(255,170,60,.6);
+  --ov-ttl:#ffc46a;--ov-ttl-glow:0 0 8px rgba(255,170,60,.55);--ov-fig-glow:0 0 10px rgba(255,170,60,.7);
+  --ov-focus:#ffb547;--ov-focus-bg:rgba(255,181,71,.06);--ov-btn:#ffb547;
+  --ov-p-bg:rgba(255,181,71,.16);--ov-p-fg:#ffd08a;--ov-p-glow:0 0 6px rgba(255,170,60,.7);
+  --ov-d-bg:rgba(255,90,72,.16);--ov-d-fg:#ff8a78;--ov-d-glow:0 0 6px rgba(255,90,72,.7)
+}
+html.v2[data-world=omote],html.m,html.m[data-m-theme=light]{
+  --ov-bg:#fbfbfa;--ov-tex:none;--ov-fg:#0f1c2e;
+  --ov-frame:#0f1c2e;--ov-shadow:0 20px 40px -20px rgba(15,28,46,.55);--ov-rule:#0f1c2e;--ov-line:#e3e7ec;
+  --ov-cell:#c9d1da;--ov-scrim:rgba(15,28,46,.18);--ov-lbl:#5b6573;--ov-k:#0f1c2e;--ov-k-glow:none;
+  --ov-ttl:#0f1c2e;--ov-ttl-glow:none;--ov-fig-glow:none;
+  --ov-focus:#0f1c2e;--ov-focus-bg:#fff;--ov-btn:#0f1c2e;
+  --ov-p-bg:#0f1c2e;--ov-p-fg:#fff;--ov-p-glow:none;
+  --ov-d-bg:#b8322a;--ov-d-fg:#fff;--ov-d-glow:none
+}
+html.v2,html.m{--ov-mono:"IBM Plex Mono",ui-monospace,monospace}
+
+/* a Window's layer: one fixed box per window at --z-window holding its own scrim, so a confirm opened over a drawer
+   covers the drawer as well; windows stack in open (DOM) order. A drawer's bare .ov-scrim sits at --z-scrim. */
+html.v2 .ov-layer,html.m .ov-layer{position:fixed;inset:0;z-index:var(--z-window);pointer-events:none}
+html.v2 .ov-scrim,html.m .ov-scrim{position:fixed;inset:0;z-index:var(--z-scrim);background:var(--ov-scrim)}
+html.v2 .ov-layer>.ov-scrim,html.m .ov-layer>.ov-scrim{position:absolute;z-index:auto;pointer-events:auto}
+html.v2 .ov-win,html.m .ov-win{position:absolute;box-sizing:border-box;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;
+  pointer-events:auto;border-radius:0;background-color:var(--ov-bg);background-image:var(--ov-tex);background-size:4px 4px;color:var(--ov-fg);
+  box-shadow:0 0 0 1px var(--ov-frame),var(--ov-shadow);outline:none}
+html.v2 .ov-win[data-at=center],html.m .ov-win[data-at=center]{left:50%;top:50%;translate:-50% -50%}
+/* the exit frames never take input (spec: motion must not delay work) */
+html.v2 [data-ov=exit],html.m [data-ov=exit]{pointer-events:none}
+
+/* head: kicker over title, [ESC] hint right; 2px rule under */
+html.v2 .ov-hd,html.m .ov-hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 18px 8px;border-bottom:2px solid var(--ov-rule)}
+html.v2 .ov-hd-l,html.m .ov-hd-l{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+html.v2 .ov-hd .k,html.m .ov-hd .k{font:500 11px var(--ov-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ov-k);text-shadow:var(--ov-k-glow)}
+html.v2 .ov-hd .ttl,html.m .ov-hd .ttl{display:block;font-size:18px;font-weight:600;line-height:1.3;color:var(--ov-ttl);text-shadow:var(--ov-ttl-glow);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.v2 .ov-hd .ttl canvas{display:block;width:100%}
+html.v2 .ov-esc,html.m .ov-esc{flex:none;font:500 10.5px var(--ov-mono);color:var(--ov-k);opacity:.55;background:none;border:0;padding:0;white-space:nowrap}
+html.v2 button.ov-esc,html.m button.ov-esc{cursor:pointer}
+html.v2 button.ov-esc:hover,html.m button.ov-esc:hover{opacity:.9}
+html.v2 button.ov-esc:disabled,html.m button.ov-esc:disabled{opacity:.25;cursor:default}
+
+/* ruled label / value rows; .focus = the inset focus bar */
+html.v2 .ov-row,html.m .ov-row{display:grid;grid-template-columns:86px 1fr;align-items:center;min-height:40px;padding:0 18px;
+  border-bottom:1px solid var(--ov-line);font-size:13px}
+html.v2 .ov-row .lb,html.m .ov-row .lb{color:var(--ov-lbl)}
+html.v2 .ov-row .v,html.m .ov-row .v{padding:9px 0;min-width:0}
+/* a window's rows share one label column sized to the longest label (≥86px) with a 12px gap, so an LED 「Received」
+   never runs into its value (drawers do the same at ≥120px, below) */
+html.v2 .ov-win .ov-rows{display:grid;grid-template-columns:minmax(86px,max-content) minmax(0,1fr)}
+html.v2 .ov-win .ov-rows>.ov-row{grid-column:1/-1;grid-template-columns:subgrid;column-gap:12px}
+html.v2 .ov-row.focus,html.m .ov-row.focus{box-shadow:inset 3px 0 0 var(--ov-focus);background:var(--ov-focus-bg);color:var(--ov-focus)}
+
+/* key-figure strip: equal ruled cells */
+html.v2 .ov-figs,html.m .ov-figs{display:flex;border-bottom:1px solid var(--ov-line)}
+html.v2 .ov-figs .fg,html.m .ov-figs .fg{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-left:1px solid var(--ov-line)}
+html.v2 .ov-figs .fg:first-child,html.m .ov-figs .fg:first-child{border-left:0}
+html.v2 .ov-figs b,html.m .ov-figs b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ov-ttl);text-shadow:var(--ov-fig-glow)}
+html.v2 .ov-figs .fg>span,html.m .ov-figs .fg>span{font-size:11px;color:var(--ov-lbl)}
+
+/* action bar: 2px rule over, equal cells split by 1px rules, the primary / danger cell filled */
+html.v2 .ov-bar,html.m .ov-bar{display:flex;border-top:2px solid var(--ov-rule)}
+html.v2 .ov-btn,html.m .ov-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 0;min-height:40px;
+  font-size:13px;font-weight:500;color:var(--ov-btn);background:none;border:0;border-left:1px solid var(--ov-cell);border-radius:0;cursor:pointer}
+html.v2 .ov-btn:first-child,html.m .ov-btn:first-child{border-left:0}
+html.v2 .ov-btn.p,html.m .ov-btn.p{background:var(--ov-p-bg);color:var(--ov-p-fg);text-shadow:var(--ov-p-glow)}
+html.v2 .ov-btn.danger,html.m .ov-btn.danger{background:var(--ov-d-bg);color:var(--ov-d-fg);text-shadow:var(--ov-d-glow)}
+html.v2 .ov-btn:disabled,html.m .ov-btn:disabled{opacity:.4;cursor:default}
+/* 里 LED labels: text-shadow does nothing on a canvas — the primary / danger halo (b-family .ura .btn.p / .danger) as a filter */
+html.v2:not([data-world=omote]) .ov-btn.p canvas{filter:drop-shadow(0 0 4px rgba(255,170,60,.7))}
+html.v2:not([data-world=omote]) .ov-btn.danger canvas{filter:drop-shadow(0 0 4px rgba(255,90,72,.6))}
+html.v2 .ov-btn:focus-visible,html.m .ov-btn:focus-visible{outline:2px solid var(--ov-focus);outline-offset:-4px}
+html.v2 .ov-btn .hint,html.m .ov-btn .hint{font:500 10.5px var(--ov-mono);opacity:.7}
+
+/* the side drawer (ui/Drawer.tsx): flush right, full height, square, opaque; a 1px rule on its inner edge (表 ink, 里
+   amber .45 — the mockup's edge, not the window frame's .5). Width as before the redesign (the B mockup's 420 is its
+   pane's scale). Desktop only: the phone has its own sheets. At rest it has no data-ov and stays hidden, so first paint
+   plays no exit frames and reduced motion (no animation fill) still hides it. */
+html.v2,html.v2[data-world=ura]{--ov-edge:rgba(255,181,71,.45);--ov-dw-shadow:-30px 0 60px -20px #000}
+html.v2[data-world=omote]{--ov-edge:#0f1c2e;--ov-dw-shadow:-18px 0 40px -24px rgba(15,28,46,.5)}
+html.v2 .ov-drawer{position:fixed;z-index:var(--z-drawer);top:0;right:0;bottom:0;width:min(560px,44vw);box-sizing:border-box;
+  display:flex;flex-direction:column;border-radius:0;background-color:var(--ov-bg);background-image:var(--ov-tex);background-size:4px 4px;
+  color:var(--ov-fg);box-shadow:-1px 0 0 var(--ov-edge),var(--ov-dw-shadow);outline:none}
+html.v2 .ov-drawer:not([data-ov]){visibility:hidden}
+/* B content of the drawers on the grammar (.ov-dw: all six): head and bar fixed, the rest scrolls; figure strip and
+   ruled rows run edge to edge; the inner boxes are square like the shell */
+html.v2 .ov-dw{display:flex;flex-direction:column;flex:1;min-height:0}
+html.v2 .ov-dw>.dw-b{flex:1;min-height:0;overflow:auto;padding:0 18px 18px;scrollbar-width:thin}
+html.v2 .ov-dw>.dw-b>.ov-figs{margin:0 -18px}
+html.v2 .ov-dw>.dw-b>.ov-rows{margin:14px -18px 0}
+html.v2 .ov-dw .ov-figs{border-top:1px solid var(--ov-line)}
+html.v2 .ov-dw .ov-rows{border-top:1px solid var(--ov-line)}
+/* the drawer is wider than a window: its labels get a wider column, so an LED "Hours today" never runs into its value */
+/* drawer rows share one label column sized to the longest label (≥120px), so no label — an LED 「Manual hours」 in en
+   included — is ever clipped and the values still line up: the rows are a subgrid of .ov-rows */
+html.v2 .ov-dw .ov-rows{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr)}
+html.v2 .ov-dw .ov-row{grid-column:1/-1;grid-template-columns:subgrid;column-gap:14px}
+html.v2 .ov-dw .dw-sub{display:flex;align-items:center;gap:10px;padding:12px 0}
+html.v2 .ov-dw .dw-sub .dw-when{margin:0;min-width:0}
+html.v2 .ov-dw .dw-sub .code{flex:none;white-space:nowrap;font:700 12px/1 var(--zh);padding:4px 7px;color:#0a0b0e;background:var(--lc)}
+html.v2 .ov-dw .dw-sub .live{color:#7dff9e;font-weight:700;font-size:12px}
+html.v2 .ov-dw .dw-sub .hidtag{margin-left:8px;font-size:11px;color:var(--ov-lbl);border:1px solid var(--ov-line);padding:1px 6px}
+html.v2 .ov-dw :is(.link,.prose,.task-select,.iv){border-radius:0}
+html.v2 .ov-dw .ov-row .mono{font:12.5px/1.4 var(--ov-mono)}
+html.v2 .ov-dw .ov-row .path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:6px}
+html.v2 .ov-dw .ov-row .path:last-child{margin-bottom:0}
+html.v2 .ov-dw .ov-row .id{display:block;overflow-wrap:anywhere;user-select:all}
+html.v2 .ov-dw .dw-confirm{margin:14px 0 0;font-size:13px;color:var(--ov-d-fg)}
+html.v2 .ov-dw.un .ov-hd .ttl{color:#ff9a84}
+html.v2[data-world=omote] .ov-dw.un .ov-hd .ttl{color:#b8322a}
+html.v2[data-world=omote] .ov-dw .dw-sub .live{color:#0e7c86}
+html.v2[data-world=omote] .ov-dw .dw-confirm{color:#b8322a}
+
+/* drawer content (Task 4: moved off v2.css's glass .v2-drawer rules). Square, world-coloured; `.fb` is the in-row button
+   (×, ＋, 解除关联, ↑↓, 改 / 解除) — the drawer's own actions are .ov-btn cells in the bar. Prose / data colours per world. */
+html.v2 .ov-dw{--dw-ink:#ece5d8;--dw-mono:#e2dccf;--dw-tm:#ffd69a;--dw-live:#7dff9e;--dw-mark:#ffc46a;--dw-warn:#ff9a84;--dw-box:rgba(0,0,0,.22);--dw-in:rgba(0,0,0,.32)}
+html.v2[data-world=omote] .ov-dw{--dw-ink:#1f2b3b;--dw-mono:#2c3746;--dw-tm:#0f1c2e;--dw-live:#0e7c86;--dw-mark:#8a5a12;--dw-warn:#b8322a;--dw-box:rgba(15,28,46,.035);--dw-in:#fff}
+html.v2 .ov-dw .grow{flex:1}
+html.v2 .ov-dw .num{font-variant-numeric:tabular-nums}
+html.v2 .ov-dw .mute{color:var(--ov-lbl);font-size:12px}
+html.v2 .ov-dw h3{display:flex;align-items:center;gap:8px;margin:20px 0 8px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--ov-lbl)}
+html.v2 .ov-dw h3 .grow{height:1px;background:var(--ov-line)}
+html.v2 .ov-dw h3 .n{font-weight:500;letter-spacing:0}
+html.v2 .ov-dw .mark{font-size:11px;color:var(--dw-mark)}
+html.v2 .ov-dw .mark.warn{color:var(--dw-warn)}
+html.v2 .ov-dw .inline-edit{display:block}
+html.v2 .ov-dw .hours-edit .ov-field{width:96px}
+/* prose (摘要 / 考え方) sits flat under its ruled h3 — no grey inner box (spec §5) */
+html.v2 .ov-dw .prose{display:block;margin:0;padding:2px 0 6px;font:13.5px/1.8 var(--ja);color:var(--dw-ink);white-space:pre-wrap}
+/* the head's editable title: the InlineEdit's resting text is the lit title, its field a full-width box */
+/* a drawer title is data of any length: shown whole at rest (fix round 1) — 表 type wraps, 里 LedLines stacks boards */
+html.v2 .ov-dw .ov-hd .ttl.wrap{overflow:visible;white-space:normal;text-overflow:clip;overflow-wrap:anywhere}
+html.v2 .ov-dw .ov-hd .ttl .wt{display:flex;min-width:0}
+html.v2 .ov-dw .ov-hd .ttl.edit{display:flex;align-items:center;gap:6px}
+/* at rest InlineEdit is only its role=button span, editing an .inline-edit box: either takes the row's width as a block,
+   so the LED title is cut into lines on the full width, not on an inline span's few pixels */
+html.v2 .ov-dw .ov-hd .ttl.edit>:is([role=button],.inline-edit){display:block;flex:1;min-width:0}
+html.v2 .ov-dw .ov-hd .ttl.edit .ov-field{font-size:15px}
+html.v2 .ov-dw .fb{height:26px;padding:0 10px;border:0;border-radius:0;font-size:12px;font-weight:500;color:var(--ov-btn);background:transparent;box-shadow:inset 0 0 0 1px var(--ov-cell);cursor:pointer}
+html.v2 .ov-dw .fb:hover{background:var(--ov-focus-bg)}
+html.v2 .ov-dw .fb:focus-visible{outline:2px solid var(--ov-focus);outline-offset:1px}
+html.v2 .ov-dw .fb.pri,html.v2 .ov-dw .fb[aria-pressed=true]{background:var(--ov-p-bg);color:var(--ov-p-fg);box-shadow:none}
+html.v2 .ov-dw .fb.warn{color:var(--dw-warn);box-shadow:inset 0 0 0 1px currentColor}
+html.v2 .ov-dw .fb[disabled]{opacity:.4;cursor:default}
+html.v2 .ov-dw .opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+html.v2 .ov-dw .task-select{height:30px;width:280px;max-width:100%;box-sizing:border-box;border:0;padding:0 10px;color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw .dw-when{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ov-lbl)}
+html.v2 .ov-dw .dw-when b{font-weight:700;color:var(--dw-tm)}
+html.v2[data-world=omote] .ov-dw .dw-when b{color:#0e7c86}
+/* the session drawer's 关联 row (a ruled row, not a box — spec §5 no card-in-card; unlinked = the warn bar on the row
+   edge) and the directory buttons */
+html.v2 .ov-dw .ov-row:has(>.v>.link.warn){box-shadow:inset 3px 0 0 var(--dw-warn)}
+html.v2 .ov-dw .lk{display:flex;align-items:center;gap:8px}
+html.v2 .ov-dw .lk .mute{margin-left:auto;font-size:12px;color:var(--ov-lbl)}
+html.v2 .ov-dw .cur{display:flex;align-items:center;gap:8px;font:600 14px/1.5 var(--ja);color:inherit;text-decoration:none}
+html.v2 .ov-dw a.cur:hover span{text-decoration:underline}
+html.v2 .ov-dw .hint{margin:0 0 10px;font-size:12.5px;line-height:1.6;color:var(--ov-lbl)}
+html.v2 .ov-dw .acts-row{margin-top:10px}
+html.v2 .ov-dw .opt{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px 0 8px;border:0;border-radius:0;font:500 12.5px var(--ja);color:inherit;background:transparent;box-shadow:inset 0 0 0 1px var(--ov-cell);cursor:pointer}
+html.v2 .ov-dw .opt:hover{background:var(--ov-focus-bg)}
+html.v2 .ov-dw .opt i{width:8px;height:8px;background:var(--lc)}
+html.v2 .ov-dw .opt.sug{box-shadow:inset 0 0 0 1px var(--ov-frame)}
+html.v2 .ov-dw .opt.sug em{margin-left:2px;font-style:normal;font-size:10.5px;color:var(--dw-mark)}
+html.v2[data-world=omote] .ov-dw .opt.sug em{color:#0e7c86}
+html.v2 .ov-dw .ivs{display:flex;flex-wrap:wrap;gap:6px}
+html.v2 .ov-dw .iv{padding:3px 8px;font-size:12px;font-variant-numeric:tabular-nums;background:var(--dw-box);box-shadow:inset 0 0 0 1px var(--ov-line)}
+/* action bar extras: the linked-hint / confirm line over the bar */
+html.v2 .ov-dw>.dw-acts>p{margin:0;padding:10px 18px;font-size:12.5px;line-height:1.5;border-top:1px solid var(--ov-line)}
+/* the pinned zone starts at its first line: the 2px zone rule moves above a hint, so the body's last row (＋ 添加成果物)
+   reads as scrolled past the zone edge, not as hidden under the bar; the bar under the hint drops to a cell rule */
+html.v2 .ov-dw>.dw-acts>p:first-child{border-top:2px solid var(--ov-rule)}
+html.v2 .ov-dw>.dw-acts>p+.ov-bar{border-top:1px solid var(--ov-cell)}
+html.v2 .ov-dw>.dw-acts>.dw-hint{color:var(--ov-lbl)}
+html.v2 .ov-dw .badge{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700}
+
+/* the 案件 drawer (pages/tasks/TaskDrawer.tsx) */
+html.v2 .ov-dw .dw-line{padding:8px 0 0;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--ov-lbl)}
+html.v2 .ov-dw .wk{display:flex;gap:14px;align-items:flex-end;margin:12px 0 2px}
+html.v2 .ov-dw .wk .d{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--ov-lbl);font-variant-numeric:tabular-nums}
+html.v2 .ov-dw .wk .d b{font-weight:500;color:var(--ov-fg)}
+html.v2 .ov-dw .chips{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+html.v2 .ov-dw .chip{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 6px 0 10px;font-size:12.5px;box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw .chip button{padding:0 3px;border:0;font-size:13px;color:inherit;background:transparent;opacity:.55;cursor:pointer}
+html.v2 .ov-dw .chip button:hover{opacity:1}
+html.v2 .ov-dw input.add{height:26px;width:130px;box-sizing:border-box;padding:0 10px;border:0;border-radius:0;font:12px var(--zh);color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw input.add.wide{width:100%;margin-bottom:6px}
+html.v2 .ov-dw .ov-cb.add{height:26px;width:150px;box-sizing:border-box;padding:0 8px 0 10px;font:12px var(--zh);color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw .files{list-style:none;margin:0 0 8px;padding:0}
+html.v2 .ov-dw .files li{display:flex;align-items:center;gap:10px;padding:5px 0;font:12.5px/1.4 var(--ov-mono);color:var(--dw-mono);border-bottom:1px solid var(--ov-line)}
+html.v2 .ov-dw .files li>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+html.v2 .ov-dw .files li .fb{flex:none;height:24px;font-family:var(--zh)}
+html.v2 .ov-dw .files li .src{flex:none;font:11px/1 var(--zh);color:var(--ov-lbl)}
+html.v2 .ov-dw .files li>span.ttl{direction:ltr;font-family:var(--zh)}
+html.v2 .ov-dw .files li .ttl a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+html.v2 .ov-dw .files li.pend>span:first-child{opacity:.6}
+html.v2 .ov-dw .day{margin-bottom:8px}
+html.v2 .ov-dw .day .dl{display:flex;align-items:baseline;gap:8px;padding:6px 0 4px;font-size:12px;color:var(--ov-lbl)}
+html.v2 .ov-dw .day .dl b{font-weight:700;color:var(--ov-fg)}
+html.v2 .ov-dw .ss{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;font-size:12px;border-top:1px solid var(--ov-line)}
+html.v2 .ov-dw .ss.hid{opacity:.5}
+html.v2 .ov-dw .ss .tm{font-variant-numeric:tabular-nums;color:var(--dw-tm);text-decoration:none}
+html.v2 .ov-dw .ss a.tm:hover{text-decoration:underline}
+html.v2 .ov-dw .ss .mc{font-size:11px;color:var(--ov-lbl)}
+html.v2 .ov-dw .ss .sm{grid-column:2/3;font:13px/1.65 var(--ja);color:var(--dw-ink)}
+html.v2 .ov-dw .ss .ac{grid-row:1/3;grid-column:3;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+html.v2 .ov-dw .ss .ac .fb{height:24px;padding:0 9px;font-size:11px}
+html.v2 .ov-dw .ss .live{color:var(--dw-live)}
+html.v2 .ov-dw .note{display:grid;grid-template-columns:66px minmax(0,1fr) auto;gap:10px;padding:7px 0;font-size:13px;border-top:1px solid var(--ov-line)}
+html.v2 .ov-dw .note .dd{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ov-lbl)}
+html.v2 .ov-dw .note .hh{font-size:12px;font-variant-numeric:tabular-nums;color:var(--dw-tm)}
+
+/* the 计划 drawers (pages/plan/DayDrawer.tsx, ItemDrawer.tsx) — every rule under .pl-dw (sub5 preflight R6) */
+html.v2 .ov-dw.pl-dw .segf{display:inline-flex;flex-wrap:wrap;box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw.pl-dw .segf .fb{box-shadow:none}
+html.v2 .ov-dw.pl-dw .segf .fb.on{font-weight:700;color:var(--ov-p-fg);background:var(--ov-p-bg)}
+html.v2 .ov-dw.pl-dw .chip.tchip{gap:6px;padding:0 6px 0 4px}
+html.v2 .ov-dw.pl-dw .chip.tchip.done{opacity:.55}
+html.v2 .ov-dw.pl-dw .chip.tchip>span:not(.tbadge){max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.v2 .ov-dw.pl-dw textarea.inp{display:block;width:100%;box-sizing:border-box;min-height:64px;padding:8px 10px;border:0;border-radius:0;font:13px/1.6 var(--ja);color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell);resize:vertical}
+html.v2 .ov-dw.pl-dw .ov-df.inp{width:150px;height:30px;padding:0 8px 0 10px;font-size:13px;color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw.pl-dw :is(textarea.inp:focus,.ov-df.inp:focus-within){outline:none;box-shadow:inset 3px 0 0 var(--ov-focus),inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw.pl-dw .badge.idle{padding:1px 6px;font-size:11px;font-weight:500;color:var(--ov-lbl);border:1px solid var(--ov-line)}
+html.v2 .ov-dw.pl-dw .judge{display:flex;flex-direction:column;gap:4px;padding:10px 12px;font-size:13px;line-height:1.6;background:var(--dw-box)}
+html.v2 .ov-dw.pl-dw .judge .prog{color:var(--dw-live)}
+html.v2 .ov-dw.pl-dw .ev{display:grid;grid-template-columns:64px minmax(0,1fr);gap:2px 12px;padding:8px 0;font-size:12px;border-top:1px solid var(--ov-line)}
+html.v2 .ov-dw.pl-dw .ev .tm{font-variant-numeric:tabular-nums;color:var(--dw-tm);text-decoration:none}
+html.v2 .ov-dw.pl-dw .ev .tm:hover{text-decoration:underline}
+html.v2 .ov-dw.pl-dw .ev .sm{font:13px/1.65 var(--ja);color:var(--dw-ink)}
+html.v2 .ov-dw.pl-dw .stale{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 0;padding:10px 12px;font-size:13px;background:rgba(255,173,58,.1);box-shadow:inset 3px 0 0 #ff8a78}
+html.v2[data-world=omote] .ov-dw.pl-dw .stale{background:rgba(184,50,42,.06);box-shadow:inset 3px 0 0 #b8322a}
+html.v2 .ov-dw.pl-dw .closedNote{margin:12px 0 0}
+html.v2 .ov-dw.pl-dw .wkline{display:flex;flex-wrap:wrap;gap:6px}
+html.v2 .ov-dw.pl-dw .wkline span{display:inline-flex;flex-direction:column;align-items:center;gap:3px;min-width:46px;padding:6px 0;font-size:11px;font-variant-numeric:tabular-nums;color:var(--ov-lbl);box-shadow:inset 0 0 0 1px var(--ov-line)}
+html.v2 .ov-dw.pl-dw .wkline span b{font-size:13px;color:var(--ov-fg)}
+html.v2 .ov-dw.pl-dw .wkline span.on{background:rgba(125,255,158,.08)}
+html.v2[data-world=omote] .ov-dw.pl-dw .wkline span.on{background:rgba(14,124,134,.1)}
+html.v2 .ov-dw.pl-dw .wkline span.on b{color:var(--dw-live)}
+
+/* the 日別作業 cell drawer (pages/report/CellDrawer.tsx) — every rule under .rp-dw */
+html.v2 .ov-dw.rp-dw .dw-sub .tcode{font:700 13px/1 var(--ov-mono);color:var(--ov-fg)}
+html.v2 .ov-dw.rp-dw .dw-sub .dt{font:700 12.5px/1 var(--zh);font-variant-numeric:tabular-nums;color:var(--dw-tm)}
+html.v2[data-world=omote] .ov-dw.rp-dw .dw-sub .dt{color:#0e7c86}
+html.v2 .ov-dw.rp-dw .ent{padding:10px 0 14px;border-top:1px solid var(--ov-line)}
+html.v2 .ov-dw.rp-dw .ent .ss{border-top:0;padding-top:0}
+html.v2 .ov-dw.rp-dw .ss{grid-template-columns:96px minmax(0,1fr)}
+html.v2 .ov-dw.rp-dw .hrs{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:8px}
+html.v2 .ov-dw.rp-dw .inp{height:30px;width:96px;box-sizing:border-box;padding:0 10px;border:0;border-radius:0;font:500 13px var(--zh);color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw.rp-dw textarea.ed{display:block;width:100%;box-sizing:border-box;min-height:84px;margin-top:6px;padding:10px 12px;border:0;border-radius:0;font:13.5px/1.75 var(--ja);color:var(--ov-fg);background:var(--dw-in);box-shadow:inset 0 0 0 1px var(--ov-cell);resize:vertical}
+html.v2 .ov-dw.rp-dw :is(.inp,textarea.ed):focus{outline:none;box-shadow:inset 3px 0 0 var(--ov-focus),inset 0 0 0 1px var(--ov-cell)}
+html.v2 .ov-dw.rp-dw .inp[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--dw-warn)}
+html.v2 .ov-dw.rp-dw .ovtag{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;color:var(--dw-mark)}
+html.v2[data-world=omote] .ov-dw.rp-dw .ovtag{color:#b8322a}
+html.v2 .ov-dw.rp-dw .auto{margin-top:8px;font:12px/1.65 var(--ja);color:var(--ov-lbl)}
+html.v2 .ov-dw.rp-dw .auto b{margin-right:6px;font-family:var(--zh);font-weight:500}
+html.v2 .ov-dw.rp-dw .err{margin:6px 0 0;font-size:12px;color:var(--dw-warn)}
+html.v2 .ov-dw.rp-dw .xday{margin:2px 0 4px;font-size:11.5px;color:var(--dw-mark)}
+html.v2 .ov-dw.rp-dw .hint{margin:0 0 4px}
+html.v2 .ov-dw.rp-dw .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+html.v2 .ov-dw.rp-dw .moved{margin-top:14px;padding:10px 12px 12px;font-size:12px;color:var(--ov-lbl);background:var(--dw-box);box-shadow:inset 3px 0 0 var(--dw-mark)}
+html.v2 .ov-dw.rp-dw .moved>b{display:block;margin-bottom:6px;font-weight:500;color:var(--dw-mark)}
+html.v2 .ov-dw.rp-dw .moved .mv{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:2px 0}
+html.v2 .ov-dw.rp-dw .moved .mv b{font-weight:500}
+html.v2 .ov-dw.rp-dw .moved .mv .v{font:12.5px/1.6 var(--ja);font-variant-numeric:tabular-nums;color:var(--ov-fg);overflow-wrap:anywhere}
+
+/* ---------- windows' content (Task 6): TaskForm, the 补记 panel, the confirm, the composer's ask, the xlsx range ----------
+   The B field (mockup ①): no box — the ruled row is the field, the focused row carries the inset bar; what the user
+   types is proportional (dates and hours tabular). Danger text is --color-danger (表 #b8322a, 里 #ff8a78). */
+html.v2 .ov-win .ov-row:focus-within{box-shadow:inset 3px 0 0 var(--ov-focus);background:var(--ov-focus-bg)}
+html.v2 .ov-win .ov-row .v :is(input,textarea,select){display:block;width:100%;box-sizing:border-box;margin:0;padding:0;border:0;border-radius:0;
+  outline:none;background:transparent;color:var(--ov-fg);font:13px/1.5 var(--zh)}
+html.v2:lang(ja) .ov-win .ov-row .v :is(input,textarea,select){font-family:var(--ja)}
+html.v2 .ov-win .ov-row .v textarea{min-height:44px;resize:vertical}
+html.v2 .ov-win .ov-row .v .ov-cb{display:flex;width:100%;max-width:none;height:24px;padding:0;border:0;border-radius:0;background:transparent}
+html.v2 .ov-win .ov-row .v .num{font-family:var(--ov-mono);font-variant-numeric:tabular-nums}
+html.v2 .ov-win .ov-row .v ::placeholder{color:var(--ov-lbl);opacity:.75}
+html.v2 .ov-win .ov-row .v .is-error{color:var(--color-danger)}
+html.v2 .ov-win .ov-row .v .err{display:block;margin-top:4px;font-size:12px;line-height:1.4;color:var(--color-danger)}
+html.v2 .ov-win .ov-row:has(textarea){align-items:start}
+html.v2 .ov-win .ov-row:has(textarea) .lb{padding-top:10px}
+html.v2 a.ov-btn{text-decoration:none}
+/* the confirm / the composer's ask (mockup ④): the consequence, its danger part in the danger colour; 进行中 n/m */
+html.v2 .ov-cf .m{padding:12px 18px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+html.v2 .ov-cf .m b{font-weight:600;color:var(--color-danger)}
+html.v2 .ov-cf .busy{padding:0 18px 12px;font:500 12px var(--ov-mono);font-variant-numeric:tabular-nums;color:var(--ov-lbl)}
+/* ---------- Listbox (ui/ov/Listbox; mockup ② of b-family): the field and its portalled popup ----------
+   Field (.ov-cb): the site's box (a ruled window row, a drawer cell, .pl-pick, .prule) around a bare input + ▾.
+   Popup (.ov-lb): square, opaque, framed like a window, at --z-popover; .q echoes the filter over a 2px rule; rows are
+   ruled, the active one in the primary tint with ▸; a long label ellipsizes and its hint (.n) never shrinks.
+   Motion: a short fade-in only — no afterglow, no exit (Global Constraints M3). */
+html.v2 .ov-cb,html.m .ov-cb{position:relative;display:inline-flex;align-items:center;min-width:0;max-width:100%;box-sizing:border-box;vertical-align:middle}
+html.v2 .ov-cb>input,html.m .ov-cb>input{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;border-radius:0;outline:none;background:transparent;color:inherit;font:inherit;text-overflow:ellipsis}
+html.v2 .ov-cb>input[readonly],html.m .ov-cb>input[readonly]{cursor:pointer}
+html.v2 .ov-cb>input:disabled,html.m .ov-cb>input:disabled{cursor:default}
+html.v2 .ov-cb>input::placeholder,html.m .ov-cb>input::placeholder{color:inherit;opacity:.6}
+html.v2 .ov-cb .ch,html.m .ov-cb .ch{flex:none;margin-left:6px;font-size:10px;line-height:1;opacity:.6;pointer-events:none;transition:transform var(--d-tap) var(--ease-out)}
+html.v2 .ov-cb[data-open] .ch,html.m .ov-cb[data-open] .ch{transform:rotate(180deg)}
+html.v2,html.v2[data-world=ura],html.m[data-m-theme=dark]{--lb-line:rgba(255,181,71,.08);--lb-add:#ffb547}
+html.v2[data-world=omote],html.m,html.m[data-m-theme=light]{--lb-line:#eef1f4;--lb-add:#0e7c86}
+html.v2 .ov-lb,html.m .ov-lb{position:fixed;z-index:var(--z-popover);display:flex;flex-direction:column;box-sizing:border-box;max-width:min(480px,calc(100vw - 16px));max-height:min(340px,calc(100vh - 16px));
+  border-radius:0;background-color:var(--ov-bg);background-image:var(--ov-tex);background-size:4px 4px;color:var(--ov-fg);
+  box-shadow:0 0 0 1px var(--ov-frame),var(--ov-shadow);font:13px/1.4 var(--zh);animation:ov-fade-in var(--d-tap) both}
+html.v2:lang(ja) .ov-lb,html.m:lang(ja) .ov-lb{font-family:var(--ja)}
+html.v2 .ov-lb .q,html.m .ov-lb .q{display:flex;gap:10px;align-items:baseline;flex:none;padding:8px 14px;border-bottom:2px solid var(--ov-rule)}
+html.v2 .ov-lb .q .qt,html.m .ov-lb .q .qt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.v2 .ov-lb .q .hint,html.m .ov-lb .q .hint{flex:none;font-size:11px;color:var(--ov-lbl)}
+html.v2 .ov-lb ul,html.m .ov-lb ul{flex:1;min-height:0;margin:0;padding:0;list-style:none;overflow:auto}
+html.v2 .ov-lb .it,html.m .ov-lb .it{display:flex;align-items:center;gap:10px;padding:7px 14px;border-bottom:1px solid var(--lb-line);cursor:pointer}
+html.v2 .ov-lb .it .t,html.m .ov-lb .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.v2 .ov-lb .it .n,html.m .ov-lb .it .n{flex:none;margin-left:auto;font:500 11px var(--ov-mono);font-variant-numeric:tabular-nums;opacity:.55}
+html.v2 .ov-lb .it.on,html.m .ov-lb .it.on{background:var(--ov-p-bg);color:var(--ov-p-fg)}
+html.v2 .ov-lb .it.on::before,html.m .ov-lb .it.on::before{content:"▸";flex:none;margin-right:-4px}
+html.v2 .ov-lb .it[aria-selected=true]:not(.on),html.m .ov-lb .it[aria-selected=true]:not(.on){box-shadow:inset 3px 0 0 var(--ov-focus)}
+html.v2 .ov-lb .it.add,html.m .ov-lb .it.add{font-size:12.5px;color:var(--lb-add);border-bottom:0}
+html.v2 .ov-lb .it.add.on,html.m .ov-lb .it.add.on{color:var(--ov-p-fg)}
+html.v2 .ov-lb .none,html.m .ov-lb .none{padding:8px 14px;font-size:12px;color:var(--ov-lbl)}
+/* ---------- DateField (ui/ov/DateField + DatePanel; mockup ③ of b-family) ----------
+   Field: the .ov-cb box with a typeable mono input and the ▦ button. Panel (.ov-dp): framed like the listbox, at
+   --z-popover; ‹ month › head over a 2px rule, a Sunday-first 7×6 grid of 34px cells, 今天 / 清空 in the action bar.
+   Day kinds as the calendars: 表 the .k-* hues (weekend #4f6f94, holiday #c4473a on rgba(226,92,78,.10), break the
+   rgb(176,132,70) family), 里 URA_KIND (set inline on .dp by DatePanel as --dp-ura-*; the tokens are
+   declared on .dp too, since a var() in a custom property resolves where it is declared). Today: inset 2px underline in the accent;
+   the value: the primary fill; the keyboard's day: a 1px dashed ring. The month head is type (a popover, like the
+   listbox: no LED board to clip, no afterglow). Motion: fade-in only. */
+html.v2 .ov-dp .dp,html.v2[data-world=ura] .ov-dp .dp,html.m[data-m-theme=dark] .ov-dp .dp{--dp-we:var(--dp-ura-we);--dp-ho:var(--dp-ura-ho);--dp-ho-bg:transparent;--dp-ho-glow:0 0 6px rgba(255,90,72,.6);
+  --dp-br:var(--dp-ura-br);--dp-br-bg:transparent;--dp-sel-bg:rgba(255,181,71,.2);--dp-sel-fg:#ffd08a;--dp-sel-ring:inset 0 0 0 1px #ffb547;--dp-td:#ffb547}
+html.v2[data-world=omote] .ov-dp .dp,html.m .ov-dp .dp,html.m[data-m-theme=light] .ov-dp .dp{--dp-we:#4f6f94;--dp-ho:#c4473a;--dp-ho-bg:rgba(226,92,78,.10);--dp-ho-glow:none;
+  --dp-br:#966c34;--dp-br-bg:rgba(176,132,70,.12);--dp-sel-bg:#0f1c2e;--dp-sel-fg:#fff;--dp-sel-ring:0 0 0 0 transparent;--dp-td:#0e7c86}
+html.v2 .ov-df>input,html.m .ov-df>input{font-family:var(--ov-mono);font-variant-numeric:tabular-nums}
+html.v2 .ov-df>input[aria-invalid=true],html.m .ov-df>input[aria-invalid=true]{color:var(--color-danger)}
+html.v2 .ov-df .cal,html.m .ov-df .cal{flex:none;margin:0 0 0 6px;padding:0 2px;border:0;border-radius:0;background:none;color:inherit;font-size:12px;line-height:1;opacity:.6;cursor:pointer}
+html.v2 .ov-df .cal:hover,html.m .ov-df .cal:hover,html.v2 .ov-df[data-open] .cal,html.m .ov-df[data-open] .cal{opacity:1}
+html.v2 .ov-df .cal:disabled,html.m .ov-df .cal:disabled{cursor:default;opacity:.3}
+html.v2 .ov-dp,html.m .ov-dp{position:fixed;z-index:var(--z-popover);box-sizing:border-box;border-radius:0;background-color:var(--ov-bg);background-image:var(--ov-tex);
+  background-size:4px 4px;color:var(--ov-fg);box-shadow:0 0 0 1px var(--ov-frame),var(--ov-shadow);font:13px/1.4 var(--zh);animation:ov-fade-in var(--d-tap) both}
+html.v2:lang(ja) .ov-dp,html.m:lang(ja) .ov-dp{font-family:var(--ja)}
+html.v2 .ov-dp .dp-hd,html.m .ov-dp .dp-hd{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 5px;border-bottom:2px solid var(--ov-rule)}
+html.v2 .ov-dp .dp-hd .mo,html.m .ov-dp .dp-hd .mo{font:600 15px var(--ov-mono);font-variant-numeric:tabular-nums;color:var(--ov-ttl);text-shadow:var(--ov-ttl-glow)}
+html.v2 .ov-dp .dp-hd .nav,html.m .ov-dp .dp-hd .nav{width:28px;height:24px;padding:0;border:0;border-radius:0;background:none;color:var(--ov-k);text-shadow:var(--ov-k-glow);font-size:16px;line-height:1;cursor:pointer}
+html.v2 .ov-dp .dp-hd .nav:hover,html.m .ov-dp .dp-hd .nav:hover{background:var(--ov-focus-bg)}
+html.v2 .ov-dp .dp-g,html.m .ov-dp .dp-g{padding:6px 12px 10px}
+html.v2 .ov-dp .dp-r,html.m .ov-dp .dp-r{display:grid;grid-template-columns:repeat(7,34px)}
+html.v2 .ov-dp [role=columnheader],html.m .ov-dp [role=columnheader]{padding:4px 0;font:500 10.5px var(--ov-mono);text-align:center;opacity:.6}
+html.v2 .ov-dp [role=columnheader].we,html.m .ov-dp [role=columnheader].we{color:var(--dp-we)}
+html.v2 .ov-dp [role=gridcell],html.m .ov-dp [role=gridcell]{height:30px;font:500 12.5px/30px var(--ov-mono);font-variant-numeric:tabular-nums;text-align:center;cursor:pointer}
+html.v2 .ov-dp [role=gridcell]:hover,html.m .ov-dp [role=gridcell]:hover{background:var(--ov-focus-bg)}
+html.v2 .ov-dp [data-kind=weekend],html.m .ov-dp [data-kind=weekend]{color:var(--dp-we)}
+html.v2 .ov-dp [data-kind=break],html.m .ov-dp [data-kind=break]{color:var(--dp-br);background:var(--dp-br-bg)}
+html.v2 .ov-dp [data-kind=holiday],html.m .ov-dp [data-kind=holiday]{color:var(--dp-ho);background:var(--dp-ho-bg);text-shadow:var(--dp-ho-glow)}
+html.v2 .ov-dp [data-out],html.m .ov-dp [data-out]{opacity:.25}
+html.v2 .ov-dp [aria-disabled=true],html.m .ov-dp [aria-disabled=true]{opacity:.2;cursor:default}
+html.v2 .ov-dp [aria-current=date],html.m .ov-dp [aria-current=date]{box-shadow:inset 0 -2px 0 var(--dp-td)}
+html.v2 .ov-dp [aria-selected=true],html.m .ov-dp [aria-selected=true]{background:var(--dp-sel-bg);color:var(--dp-sel-fg);box-shadow:var(--dp-sel-ring);text-shadow:none;opacity:1}
+html.v2 .ov-dp [aria-selected=true][aria-current=date],html.m .ov-dp [aria-selected=true][aria-current=date]{box-shadow:var(--dp-sel-ring),inset 0 -2px 0 var(--dp-td)}
+html.v2 .ov-dp [role=gridcell].on,html.m .ov-dp [role=gridcell].on{outline:1px dashed var(--ov-focus);outline-offset:-3px}
+/* ↓ xlsx's range (report/RangeXlsx): the language as a ruled segmented key; the reason line under the rows */
+html.v2 .rx .lng{display:inline-flex;box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .rx .lng button{height:26px;padding:0 10px;border:0;border-left:1px solid var(--ov-cell);border-radius:0;font-size:12px;font-weight:500;
+  color:var(--ov-btn);background:transparent;cursor:pointer}
+html.v2 .rx .lng button:first-child{border-left:0}
+html.v2 .rx .lng button.on{background:var(--ov-p-bg);color:var(--ov-p-fg);text-shadow:var(--ov-p-glow)}
+html.v2 .rx .lng button:focus-visible{outline:2px solid var(--ov-focus);outline-offset:-3px}
+html.v2 .rx .lng button canvas{display:block}
+html.v2 .rx :is(.why,.wait){margin:0;padding:8px 18px;font-size:12px;line-height:1.5}
+html.v2 .rx .why{color:var(--color-danger)}
+html.v2 .rx .why:empty{padding:0}
+html.v2 .rx .wait{color:var(--ov-lbl)}
+
+/* ---------- M3「滑入 + 余辉」(b-motion.html; Global Constraints) ----------
+   Shared keyframes: ov-dw-in (drawer), ov-toast-in, ov-out (表 close / toast out), ov-out-ura (里 phosphor power-off),
+   ov-glow (里 afterglow, text) + ov-glow-cv (its LED-canvas twin: text-shadow does nothing on a canvas).
+   enter and open carry the same animation, so the enter → open switch never restarts it. */
+@keyframes ov-dw-in{from{transform:translateX(100%)}to{transform:none}}
+@keyframes ov-toast-in{from{transform:translateY(130%)}to{transform:none}}
+@keyframes ov-win-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ov-out{0%{opacity:1}100%{opacity:0;transform:translateX(24px)}}
+@keyframes ov-out-ura{0%{opacity:1;filter:none}35%{opacity:.7;filter:brightness(1.6) blur(.4px)}100%{opacity:0;filter:brightness(.4) blur(1px)}}
+@keyframes ov-glow{0%{text-shadow:0 0 22px #ffcc80,0 0 6px #fff;color:#fff4e2}100%{}}
+@keyframes ov-glow-cv{0%{filter:brightness(1.8) drop-shadow(0 0 6px #ffcc80)}100%{filter:none}}
+@keyframes ov-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes ov-fade-out{from{opacity:1}to{opacity:0}}
+
+html.v2 .ov-win[data-ov=enter],html.v2 .ov-win[data-ov=open],html.m .ov-win[data-ov=enter],html.m .ov-win[data-ov=open]{animation:ov-win-in var(--d-enter) var(--ease-out) both}
+html.v2 .ov-scrim[data-ov=enter],html.v2 .ov-scrim[data-ov=open],html.m .ov-scrim[data-ov=enter],html.m .ov-scrim[data-ov=open]{animation:ov-fade-in var(--d-enter) both}
+html.v2 .ov-drawer:is([data-ov=enter],[data-ov=open]){animation:ov-dw-in var(--d-enter) var(--ease-out) both}
+html.v2 .ov-drawer[data-ov=exit]{animation:ov-out-ura var(--d-slow) both}
+html.v2[data-world=omote] .ov-drawer[data-ov=exit]{animation:ov-out var(--d-base) both}
+/* close: 里 power-off --d-slow, 表 fade + 24px drift --d-base (presence exitMs holds the same length) */
+html.v2 .ov-win[data-ov=exit],html.m[data-m-theme=dark] .ov-win[data-ov=exit]{animation:ov-out-ura var(--d-slow) both}
+html.v2[data-world=omote] .ov-win[data-ov=exit],html.m .ov-win[data-ov=exit]{animation:ov-out var(--d-base) both}
+html.v2 .ov-scrim[data-ov=exit],html.m[data-m-theme=dark] .ov-scrim[data-ov=exit]{animation:ov-fade-out var(--d-slow) both}
+html.v2[data-world=omote] .ov-scrim[data-ov=exit],html.m .ov-scrim[data-ov=exit]{animation:ov-fade-out var(--d-base) both}
+/* 里 afterglow on the window / drawer title and figures (700ms from 180ms). Listbox / tip never use .ov-hd .ttl / .ov-figs.
+   The drawer's at-rest state has no data-ov: :not([data-ov=exit]) would match it, so it asks for enter / open. */
+html.v2:not([data-world=omote]) .ov-win:not([data-ov=exit]) :is(.ov-hd .ttl,.ov-figs b),
+html.v2:not([data-world=omote]) .ov-drawer[data-ov=enter] :is(.ov-hd .ttl,.ov-figs b),
+html.v2:not([data-world=omote]) .ov-drawer[data-ov=open] :is(.ov-hd .ttl,.ov-figs b),
+html.m[data-m-theme=dark] .ov-win:not([data-ov=exit]) :is(.ov-hd .ttl,.ov-figs b){animation:ov-glow .7s .18s both}   /* motion-exempt: 里 余辉（overlays M3 外观值） */
+html.v2:not([data-world=omote]) .ov-win:not([data-ov=exit]) :is(.ov-hd .ttl,.ov-figs b) canvas,
+html.v2:not([data-world=omote]) .ov-drawer[data-ov=enter] :is(.ov-hd .ttl,.ov-figs b) canvas,
+html.v2:not([data-world=omote]) .ov-drawer[data-ov=open] :is(.ov-hd .ttl,.ov-figs b) canvas{animation:ov-glow-cv .7s .18s both}   /* motion-exempt: 里 余辉（overlays M3 外观值） */
+/* reduced motion: v2.css:117 (html.v2 *) and m.css (html.m *) already stop all of it; usePresence drops the exit hold */
+
+/* ---------- toast (components/Toast; spec C3 ⑥) ----------
+   Bottom right, above every layer (--z-toast). Cells: .m message (min-width:0, wraps) | .a action | .c close — the last two
+   are `flex:none` so a long CJK message never squeezes them. The 1px-ish .life line drains over the item's own duration
+   (inline animation-duration). 表 = inverted navy plate; 里 = black plate, amber hairline, proportional amber type with a
+   glow (D7) — only the .a / .c labels are LED there (Toast.tsx via Lit). Error: 表 red plate, 里 red hairline + type. */
+html.v2 .toast-host,html.m .toast-host{position:fixed;right:16px;bottom:16px;z-index:var(--z-toast);display:flex;flex-direction:column;gap:8px;
+  width:min(360px,calc(100vw - 32px));pointer-events:none}
+html.v2 .toast-host{bottom:72px}   /* clear of the dock's right plate */
+html.m .toast-host{left:16px;right:16px;bottom:calc(70px + env(safe-area-inset-bottom,0px));width:auto;align-items:center}
+html.v2,html.v2[data-world=ura],html.m[data-m-theme=dark]{
+  --tt-bg:#07080a;--tt-fg:#ffc46a;--tt-glow:0 0 6px rgba(255,170,60,.55);--tt-frame:0 0 0 1px rgba(255,181,71,.55),0 20px 40px -20px #000;
+  --tt-rule:rgba(255,181,71,.25);--tt-act:#ffb547;--tt-life:#ffb547;--tt-life-glow:0 0 6px #ffb547;
+  --tt-e-bg:#07080a;--tt-e-fg:#ff8a78;--tt-e-glow:0 0 6px rgba(255,90,72,.6);--tt-e-frame:0 0 0 1px rgba(255,90,72,.7),0 20px 40px -20px #000;
+  --tt-e-rule:rgba(255,90,72,.3);--tt-e-act:#ff8a78
+}
+html.v2[data-world=omote],html.m,html.m[data-m-theme=light]{
+  --tt-bg:#0f1c2e;--tt-fg:#fff;--tt-glow:none;--tt-frame:0 14px 30px -14px rgba(15,28,46,.55);
+  --tt-rule:rgba(255,255,255,.2);--tt-act:#7fd3da;--tt-life:#7fd3da;--tt-life-glow:none;
+  --tt-e-bg:#b8322a;--tt-e-fg:#fff;--tt-e-glow:none;--tt-e-frame:0 14px 30px -14px rgba(184,50,42,.6);--tt-e-rule:rgba(255,255,255,.3);--tt-e-act:#fff
+}
+html.v2 .ov-toast,html.m .ov-toast{position:relative;display:flex;align-items:stretch;width:100%;box-sizing:border-box;pointer-events:auto;
+  font-size:13px;line-height:1.45;border-radius:0;background:var(--tt-bg);color:var(--tt-fg);text-shadow:var(--tt-glow);box-shadow:var(--tt-frame)}
+html.v2 .ov-toast .m,html.m .ov-toast .m{flex:1;min-width:0;padding:10px 14px;overflow-wrap:anywhere}
+html.v2 .ov-toast .ic,html.m .ov-toast .ic{flex:none;padding:10px 0 10px 14px;font:600 13px var(--ov-mono)}
+html.v2 .ov-toast .ic+.m,html.m .ov-toast .ic+.m{padding-left:8px}
+html.v2 .ov-toast .a,html.v2 .ov-toast .c,html.m .ov-toast .a,html.m .ov-toast .c{flex:none;display:inline-flex;align-items:center;justify-content:center;
+  padding:10px 14px;border:0;border-left:1px solid var(--tt-rule);border-radius:0;background:none;font:inherit;color:inherit;text-shadow:inherit;cursor:pointer}
+html.v2 .ov-toast .a,html.m .ov-toast .a{font-weight:600;color:var(--tt-act);white-space:nowrap}
+html.v2 .ov-toast .c,html.m .ov-toast .c{padding:10px 12px;opacity:.7}
+html.m .ov-toast .c{min-width:44px}
+html.v2 .ov-toast :is(.a,.c):hover,html.m .ov-toast :is(.a,.c):hover{background:rgba(255,255,255,.08)}
+html.v2 .ov-toast :is(.a,.c):focus-visible,html.m .ov-toast :is(.a,.c):focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+html.v2 .ov-toast .life,html.m .ov-toast .life{position:absolute;left:0;bottom:0;height:2px;width:100%;transform-origin:left;
+  background:var(--tt-life);box-shadow:var(--tt-life-glow);animation:ov-life linear both}
+html.v2 .ov-toast.err,html.m .ov-toast.err{background:var(--tt-e-bg);color:var(--tt-e-fg);text-shadow:var(--tt-e-glow);box-shadow:var(--tt-e-frame)}
+html.v2 .ov-toast.err :is(.a,.c),html.m .ov-toast.err :is(.a,.c){border-left-color:var(--tt-e-rule)}
+html.v2 .ov-toast.err .a,html.m .ov-toast.err .a{color:var(--tt-e-act)}
+html.v2 .ov-toast.err .life,html.m .ov-toast.err .life{background:var(--tt-e-act);box-shadow:none}
+@keyframes ov-life{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+/* M3: slides up on enter; leaves with the world's close (里 phosphor power-off --d-slow, 表 fade + drift --d-base) */
+html.v2 .ov-toast:is([data-ov=enter],[data-ov=open]),html.m .ov-toast:is([data-ov=enter],[data-ov=open]){animation:ov-toast-in var(--d-enter) var(--ease-out) both}
+html.v2 .ov-toast[data-ov=exit],html.m[data-m-theme=dark] .ov-toast[data-ov=exit]{animation:ov-out-ura var(--d-slow) both}
+html.v2[data-world=omote] .ov-toast[data-ov=exit],html.m .ov-toast[data-ov=exit]{animation:ov-out var(--d-base) both}
+
+/* ---------- Inline edit + PolishMark (Task 10; mockup ① `.f` / `.f.focus` of b-family) ----------
+   InlineEdit's editing field is the B field: no box, a 1px rule under it, and on focus the inset 3px bar (ink in 表, amber in
+   里) over the row tint. Square, world tokens only (desktop and the phone shell alike; mobile dark is LED-free type).
+   `.ov-field` is on the textarea / text input and on the DateField's .ov-cb box, so :focus-within covers the latter.
+   The restore cell and the error line are the same grammar as the drawers' .fb cell and the dialog's reason line. */
+html.v2 .inline-edit,html.m .inline-edit{display:flex;align-items:flex-start;gap:8px}
+html.v2 .inline-edit__text--multiline,html.m .inline-edit__text--multiline{white-space:pre-wrap}
+html.v2 .ov-field,html.m .ov-field{flex:1 1 auto;min-width:0;box-sizing:border-box;border:0;border-radius:0;padding:8px 10px;outline:none;resize:vertical;
+  font:inherit;color:var(--ov-fg);background:transparent;box-shadow:inset 0 -1px 0 var(--ov-cell);transition:background-color var(--d-tap) var(--ease-out)}
+html.v2 .ov-field:is(:focus,:focus-within),html.m .ov-field:is(:focus,:focus-within){outline:none;border-radius:0;color:var(--ov-focus);background:var(--ov-focus-bg);
+  box-shadow:inset 3px 0 0 var(--ov-focus),inset 0 -1px 0 var(--ov-cell)}
+html.v2 .ov-field.is-error,html.m .ov-field.is-error{box-shadow:inset 3px 0 0 var(--color-danger),inset 0 -1px 0 var(--color-danger)}
+html.v2 .ov-field:disabled,html.m .ov-field:disabled{opacity:.6}
+html.v2 .ov-field.ov-df,html.m .ov-field.ov-df{display:flex;align-items:center}
+html.v2 .inline-edit__restore,html.m .inline-edit__restore{flex:none;height:26px;padding:0 10px;border:0;border-radius:0;white-space:nowrap;font-size:12px;font-weight:500;
+  color:var(--ov-btn);background:transparent;box-shadow:inset 0 0 0 1px var(--ov-cell);cursor:pointer}
+html.v2 .inline-edit__restore:hover:not(:disabled),html.m .inline-edit__restore:hover:not(:disabled){background:var(--ov-focus-bg)}
+html.v2 .inline-edit__restore:focus-visible,html.m .inline-edit__restore:focus-visible{outline:2px solid var(--ov-focus);outline-offset:1px;box-shadow:inset 0 0 0 1px var(--ov-cell)}
+html.v2 .inline-edit__restore:disabled,html.m .inline-edit__restore:disabled{opacity:.4;cursor:default}
+html.v2 .inline-edit__error,html.m .inline-edit__error{flex-basis:100%;font-size:12px;color:var(--color-danger)}
+/* an empty value's resting hint: visible and clickable, plainly not a value */
+html.v2 .inline-edit__empty,html.m .inline-edit__empty{color:var(--ov-lbl);font-style:italic}
+/* in the report sheets the edited cell stacks the field over its restore / error, in the sheet's own type */
+html.v2 .rp .inline-edit{flex-direction:column;gap:4px;flex:1;min-width:0;position:relative;z-index:1}
+html.v2 .rp .ov-field{width:100%;padding:4px 8px;font:13px/1.5 var(--ja)}
+html.v2 .rp textarea.ov-field{min-height:64px}
+html.v2 .rp .inline-edit__restore{align-self:flex-start}
+html.v2 .ov-dw .ov-field{width:100%}
+html.v2 .ov-dw .hours-edit .ov-field{width:96px}
+
+/* PolishMark: 「润」 / 「原」 as a small ruled square key after a polished field, the raw text and 还原 in a line beside it */
+html.v2 .pm,html.m .pm{position:relative;display:inline-flex;align-items:center;flex-wrap:wrap;max-width:100%;gap:6px;margin-left:6px;vertical-align:middle}
+html.v2 .pm-k,html.m .pm-k{padding:2px 4px;border:0;border-radius:0;font-size:11px;line-height:1;color:var(--ov-k);text-shadow:var(--ov-k-glow);
+  background:transparent;box-shadow:inset 0 0 0 1px var(--ov-cell);cursor:pointer}
+html.v2 .pm-k:hover,html.m .pm-k:hover{background:var(--ov-focus-bg)}
+html.v2 .pm-k.raw,html.m .pm-k.raw{color:var(--ov-lbl);text-shadow:none}
+html.v2 .pm-pop,html.m .pm-pop{display:inline-flex;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%;gap:8px;font-size:12px;line-height:1.5;color:var(--ov-lbl)}
+html.v2 .pm-raw,html.m .pm-raw{flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+html.v2 .pm-b,html.m .pm-b{flex:none;height:24px;padding:0 10px;border:0;border-radius:0;white-space:nowrap;font-size:12px;font-weight:500;
+  color:var(--ov-btn);background:transparent;box-shadow:inset 0 0 0 1px var(--ov-cell);cursor:pointer}
+html.v2 .pm-b:hover:not(:disabled),html.m .pm-b:hover:not(:disabled){background:var(--ov-focus-bg)}
+html.v2 .pm-b:disabled,html.m .pm-b:disabled{opacity:.4;cursor:default}

@@ -7,7 +7,7 @@ import type { StrKey } from "../../i18n/strings";
 import { t } from "../../i18n/t";
 import { loadPixelFont } from "../../led/fonts";
 import { OMOTE_UNIT, PITCH } from "../../led/lattice";
-import { mdOf } from "../../predict/time";
+import { mdOf, weekdayOfDate } from "../../predict/time";
 import { useV2 } from "../../ui/context";
 import { setHoverTask, useHoverTask } from "../../ui/hover";
 import { Led } from "../../ui/Led";
@@ -47,7 +47,7 @@ export function WeekChart({ L, sel, onlyUnlinked, tasks, onSelect, onOpen }: {
   const ruler = useCanvas((x, w, h, offX, offY, el) => {
     const g = geomFor(world, L, w, h, offX, offY, el);
     if (world === "omote") drawRulerOmote(x, L, g, omoteFont()); else drawRulerUra(x, L, g);
-  }, [L, world, fontTick]);
+  }, [L, world, fontTick], undefined, { enter: true, dataDeps: [L] });
   const setHover = (k: WHover) => { setHoverTask(typeof k === "string" ? k : null); setUnHover(k === null); };
   return (
     <section className="tl-week" aria-label={t(lang, "tl.chart")}>
@@ -90,7 +90,7 @@ function BandRow({ L, b, sel, hover, onlyUnlinked, tasks, world, setHover, onSel
     const g = geomFor(world, L, w, h, offX, offY, el);
     geom.current = g;
     if (world === "omote") drawBandOmote(x, L, b, g, hover, onlyUnlinked); else drawBandUra(x, L, b, g, hover, onlyUnlinked);
-  }, [L, b, world, hover, onlyUnlinked]);
+  }, [L, b, world, hover, onlyUnlinked], undefined, { enter: true, dataDeps: [L, b, onlyUnlinked] });
   // a refetch that changes the band under a still mouse: the tip described what was there before
   // (keyed on what the band shows, not the band object: the layout is rebuilt every minute for "now", and
   // that alone must not knock the tip away or the tip would vanish at each whole minute — R12)
@@ -111,7 +111,7 @@ function BandRow({ L, b, sel, hover, onlyUnlinked, tasks, world, setHover, onSel
       body: <SessionTip s={s} date={b.date} tasks={tasks} lang={lang} live={L.running.includes(h.session.id)} from={h.session.start} to={h.session.end} />,
     } : null);
   };
-  const dow = t(lang, `tl.dow.${b.dow}` as StrKey), label = `${mdOf(b.date)} ${dow}`;
+  const dow = t(lang, `tl.dow.${weekdayOfDate(b.date)}` as StrKey), label = `${mdOf(b.date)} ${dow}`;
   const key = (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(b.date); } };
   return (
     <div className={`band${sel ? " sel" : ""}${b.isToday ? " today" : ""}`} data-day={b.date} style={{ height: `${bandHeight(b.tracks.length)}px` }}

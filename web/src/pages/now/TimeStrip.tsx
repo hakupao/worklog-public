@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lit, disc } from "../../chart/canvas";
 import { useCanvas } from "../../chart/useCanvas";
 import { makeCalendar, type Calendar, type DayCell } from "../../cal/calendar";
@@ -12,10 +12,13 @@ import { weekdayOfDate } from "../../predict/dates";
 import { hmOf, jstDate } from "../../predict/time";
 import { useV2 } from "../../ui/context";
 import { Led } from "../../ui/Led";
-import { C, TIER_GLOW } from "../../ui/palette";
+import { C, TIER_GLOW, URA_KIND } from "../../ui/palette";
 import { useWorld } from "../../world/store";
 import { countdownText, rankTiers } from "./countdown";
 import { useNarrow } from "./narrow";
+import { cancelTween, canTween, tween } from "./tween";
+import { answerJustSkipped, writeWindowOpen } from "../../api/dataChange";
+import { d, DUR, EASE } from "../../motion/tokens";
 import { hourTier, useMonthHours, type MonthHours } from "./useMonthHours";
 
 type Tier = 0 | 1 | 2 | 3;
@@ -80,37 +83,80 @@ function Countdowns({ rows, today, lang, payday }: { rows: ReturnType<Calendar["
 
 function MonthGrid({ grid, today, cal, hours, lang }: { grid: (DayCell | null)[][]; today: string; cal: Calendar; hours: MonthHours | null; lang: Lang }) {
   const world = useWorld(), omote = world === "omote";
-  const wd = t(lang, "now.time.wd"), heads = [1, 2, 3, 4, 5, 6, 0].map((i) => wd[i]);
-  const thisWeek = cal.ephemeris(today).isoWeek;
+  const wd = t(lang, "now.time.wd"), heads = [0, 1, 2, 3, 4, 5, 6].map((i) => wd[i]);
+  const thisWeek = rowIso(cal, today);
   const tierOf = (c: DayCell) => (c.future ? 0 : hourTier(hours?.byDate.get(c.date)));
 
   // 里: one canvas under the table — each day a lattice patch lit at its hour tier, the digit in LED dots on top.
   const [fontTick, setFontTick] = useState(0);
   useEffect(() => { let live = true; void loadPixelFont(8, "zh").then(() => { if (live) setFontTick((n) => n + 1); }); return () => { live = false; }; }, []);
+  // 设计 §5.3: the day tiers of the last 里 draw; while a tween runs, the tiers it started from, how far it is, its paint
+  const tw = useRef<{ tiers: Map<string, number> | null; from: Map<string, number> | null; e: number; paint: ((e: number) => void) | null }>({ tiers: null, from: null, e: 1, paint: null });
+  useEffect(() => { const k = tw.current; return () => cancelTween(k); }, []);
   const cv = useCanvas((x, w, h, offX, offY) => {
-    x.clearRect(0, 0, w, h);
-    if (omote) return;
-    drawUraMonth(x, grid, tierOf, w, h, offX, offY);
-  }, [grid, hours, omote, fontTick]);
+    const t = tw.current;
+    // 表 draws nothing here; coming back to 里 starts a new record (its last one is from before the other world)
+    if (omote) { cancelTween(t); t.tiers = null; t.from = null; t.paint = null; x.clearRect(0, 0, w, h); return; }
+    const now = new Map(grid.flat().filter((c): c is DayCell => c !== null).map((c) => [c.date, tierOf(c)])), prev = t.tiers;
+    const moved = (a: Map<string, number>) => [...now].some(([k, v]) => a.has(k) && a.get(k) !== v);
+    // (no hours yet, or another month's still on screen: every tier reads 0, which is no picture to tween from)
+    t.tiers = canTween() && hours ? now : null;
+    // a poll moved some days' tiers: only those patches tween (not an answer the judgment skipped: a remount's, …)
+    const start = !!t.tiers && !!prev && moved(prev) && !answerJustSkipped() && !writeWindowOpen();
+    // a redraw mid-tween that moved no tier (another answer, the font) goes on with it
+    const goOn = !start && !!t.tiers && !!t.from && !!prev && !moved(prev);
+    if (!start && !goOn) { cancelTween(t); t.from = null; t.paint = null; x.clearRect(0, 0, w, h); drawUraMonth(x, grid, tierOf, w, h, offX, offY); return; }
+    if (start) t.from = prev;
+    const from = t.from!;
+    t.paint = (e) => {
+      t.e = e; if (e >= 1) t.from = null;
+      x.clearRect(0, 0, w, h);
+      drawUraMonth(x, grid, (c) => { const a = from.get(c.date) ?? tierOf(c); return e < 1 ? a + (tierOf(c) - a) * e : tierOf(c); }, w, h, offX, offY);
+    };
+    if (start) { t.paint(0); tween(t, (e) => t.paint?.(e)); } else t.paint(t.e);
+  }, [grid, hours, omote, fontTick], undefined, { enter: true, dataDeps: [grid, hours] });
+  // 表: a day whose tier moved fades its cell colour over (the cells are DOM there). A cell is read again only when its
+  // class or tier changed; one still in its own fade starts the next from the colour on screen.
+  const gridRef = useRef<HTMLDivElement>(null), cells = useRef<Map<string, { sig: string; bg: string }> | null>(null);
+  const fades = useRef(new WeakMap<Element, Animation>());
+  useLayoutEffect(() => {
+    const g = gridRef.current;
+    if (!g || !omote || !canTween() || !hours) { cells.current = null; return; }
+    const old = cells.current, now = new Map<string, { sig: string; bg: string }>(), skip = answerJustSkipped() || writeWindowOpen();
+    for (const el of g.querySelectorAll<HTMLElement>(".day[data-date]")) {
+      const k = el.dataset.date!, sig = `${el.className}|${el.dataset.h}`, was = old?.get(k);
+      if (was && was.sig === sig) { now.set(k, was); continue; }
+      const fade = fades.current.get(el), on = fade?.playState === "running";
+      const shown = on ? getComputedStyle(el).backgroundColor : was?.bg;   // (no record yet: nothing to fade from)
+      fade?.cancel();
+      const bg = getComputedStyle(el).backgroundColor;
+      now.set(k, { sig, bg });
+      if (was && shown !== bg && !skip && typeof el.animate === "function")
+        fades.current.set(el, el.animate([{ backgroundColor: shown }, { backgroundColor: bg }], { duration: d(DUR.base), easing: EASE.out }));
+    }
+    cells.current = now;
+  }, [hours, grid, omote]);
 
   return (
     <div className="calz">
-      <div className={`cal-g${omote ? " om" : ""}`} role="grid" aria-label={t(lang, "now.time.cal", { m: Number(today.slice(5, 7)) })}>
+      <div ref={gridRef} className={`cal-g${omote ? " om" : ""}`} role="grid" aria-label={t(lang, "now.time.cal", { m: Number(today.slice(5, 7)) })}>
         <div className="hd-row" role="row">
           {omote && <span className="ch iso"><Led ui fit size={8} tier={3} text={t(lang, "now.time.iso")} /></span>}
           {heads.map((h, i) => (
-            <span key={i} className="ch" role="columnheader"><Led ui fit size={8} tier={i >= 5 ? 3 : 2} text={h} /></span>
+            <span key={i} className={`ch${i === 0 || i === 6 ? " we" : ""}`} role="columnheader">
+              <Led ui fit size={8} tier={i === 0 || i === 6 ? 3 : 2} color={i === 0 || i === 6 ? URA_KIND.weekend : undefined} text={h} />
+            </span>
           ))}
         </div>
         {grid.map((wk, j) => {
-          const iso = cal.ephemeris(wk.find((c): c is DayCell => c !== null)!.date).isoWeek;
+          const iso = rowIso(cal, wk.find((c): c is DayCell => c !== null)!.date);
           return (
             <div className="wk-row" role="row" key={j}>
               {omote && <span className="iso"><Led ui fit size={8} tier={iso === thisWeek ? 1 : 3} text={`W${iso}`} /></span>}
               {wk.map((c, i) => {
                 if (!c) return <span key={i} className="day nil" />;
                 const min = hours?.byDate.get(c.date), hol = cal.holidayName(c.date, lang);
-                const cls = `day${c.off ? " off" : ""}${c.holiday ? " hol" : ""}${c.today ? " today" : ""}${c.future ? " future" : ""}`;
+                const cls = `day${c.off ? " off" : ""}${c.kind ? ` k-${c.kind}` : ""}${c.holiday ? " hol" : ""}${c.today ? " today" : ""}${c.future ? " future" : ""}`;
                 const label = `${c.date}${hol ? ` ${hol}` : ""}${!c.future && min ? ` ${(min / 60).toFixed(1)}h` : ""}`;
                 return (
                   <span key={i} role="gridcell" className={cls} data-date={c.date} data-h={tierOf(c)} aria-label={label} aria-current={c.today ? "date" : undefined}>
@@ -127,8 +173,20 @@ function MonthGrid({ grid, today, cal, hours, lang }: { grid: (DayCell | null)[]
   );
 }
 
-/** Patch brightness per hour tier 1..4 (prototype `lv`); weekends and 祝日 at 0.6 of it. */
+/** A Sunday-first row is numbered by its week (10/25 Sun – 10/31 Sat = W44), from any of its dates; on a Sunday the
+ *  highlighted row and the date block's W agree. */
+function rowIso(cal: Calendar, date: string): number {
+  return cal.ephemeris(date).week;
+}
+
+/** Patch brightness per hour tier 1..4 (prototype `lv`). */
 const LV = [0, 0.08, 0.16, 0.27, 0.4];
+/** LV at a tier; a fractional tier (设计 §5.3: the tween between two) lies between its neighbours. */
+const lv = (t: number) => { const a = Math.floor(t), f = t - a; return f ? (LV[a] ?? 0) * (1 - f) + (LV[a + 1] ?? 0) * f : LV[t] ?? 0; };
+/** A 祝日 / break / weekend patch is drawn in its kind's hue (URA_KIND) at this floor, so the cell's colour reads even
+ *  without hours (a future one at KIND_FUTURE of it); with hours it climbs by KIND_HOURS·LV[tier], so the hour tier still
+ *  reads above the floor. The digit stays the warm LED white. */
+const KIND_FIELD = 0.42, KIND_FUTURE = 0.75, KIND_HOURS = 0.8;
 
 /** The digit's origin (lattice indices) so that its lit dots, not its 8-row em box, sit centred in the patch
  *  [i0, i1] × [j0, j1]: the 8px digits light rows 0–5 only, and centring the em box put their top row on the patch edge. */
@@ -161,17 +219,18 @@ export function drawUraMonth(x: CanvasRenderingContext2D, grid: (DayCell | null)
     const tier = tierOf(c);
     for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
       const px = offX + ii * P + H, py = offY + jj * P + H;
-      if (c.today) { x.globalAlpha = Math.max(TODAY_FIELD, LV[tier] ?? 0); lit(x, px, py, R, C.WARM, 0.2); x.globalAlpha = 1; continue; }
+      if (c.today) { x.globalAlpha = Math.max(TODAY_FIELD, lv(tier)); lit(x, px, py, R, C.WARM, 0.2); x.globalAlpha = 1; continue; }
+      if (c.kind && (c.future || !tier)) { x.globalAlpha = c.future ? KIND_FIELD * KIND_FUTURE : KIND_FIELD; lit(x, px, py, R, URA_KIND[c.kind], 0.2); x.globalAlpha = 1; continue; }
       if (c.future || !tier) { disc(x, px, py, P * 0.3, "rgba(255,236,214,.05)"); continue; }
-      x.globalAlpha = LV[tier] * (c.off ? 0.6 : 1);
-      lit(x, px, py, R, C.AMBER, 0.2);
+      x.globalAlpha = c.kind ? KIND_FIELD + KIND_HOURS * lv(tier) : lv(tier);
+      lit(x, px, py, R, c.kind ? URA_KIND[c.kind] : C.AMBER, 0.2);
       x.globalAlpha = 1;
     }
     // the digit, centred in its patch; on today's field its dots replace the field's
     const b = bitsFn(String(c.d), 8, "zh");
     if (!b.w) return;
     const { ox, oy } = glyphOrigin(b, i0, i1, j0, j1);
-    x.globalAlpha = c.today ? 1 : c.future ? 0.18 : c.off ? 0.36 : tier ? 0.95 : 0.6;
+    x.globalAlpha = c.today ? 1 : c.future ? (c.kind ? 0.3 : 0.18) : tier ? 0.95 : 0.6;
     for (let r = 0; r < b.h; r++) for (let q = 0; q < b.w; q++) {
       if (b.on[r * b.w + q]) lit(x, offX + (ox + q) * P + H, offY + (oy + r) * P + H, R, C.WARM, c.today ? TIER_GLOW[0] : 0.6);
     }
@@ -190,7 +249,7 @@ function DateBlock({ now, today, cal, hours, lang }: { now: number; today: strin
       <div className="tb">
         <div className="c c-bas"><Led ui fit size={8} tier={3} text={t(lang, "now.time.basis", { t: `${md} ${hmOf(now)}` })} /></div>
         <div className="c c-date dom"><Led ui fit size={narrow ? 10 : 12} tier={0} text={[{ t: `${today} ` }, { t: WD_JA[weekdayOfDate(today) % 7], glyph: "ja" }]} /></div>
-        <div className="c c-wk"><Led ui fit size={8} tier={2} text={`W${eph.isoWeek} · FY${eph.fy} Q${eph.fq}`} /></div>
+        <div className="c c-wk"><Led ui fit size={8} tier={2} text={`W${eph.week} · FY${eph.fy} Q${eph.fq}`} /></div>
         <div className="c c-biz">
           <Led ui fit size={8} tier={2} text={biz.index ? t(lang, "now.time.biz", { a: biz.index, b: biz.total, c: biz.left }) : t(lang, "now.time.off", { c: biz.left })} />
         </div>

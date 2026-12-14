@@ -5,7 +5,8 @@ import { PITCH } from "../../led/lattice";
 import type { Glyph } from "../../prefs/types";
 import { C } from "../../ui/palette";
 
-// 时段分布 (prototype page-stats.html heat()): the 7×24 matrix (Monday first × hour 0–23, minutes), one cell per
+// 时段分布 (prototype page-stats.html heat()): the 7×24 matrix (Sunday first × hour 0–23, minutes;
+// sections.ts rhythmOf reorders the API's Monday-first rows), one cell per
 // hour, brightness by minutes against the busiest hour; the cells take the slot's whole width. 里: a cluster of
 // LED dots per cell on the page's PITCH lattice, dot-glyph labels; 表: printed cells in ink, body-font labels.
 
@@ -19,7 +20,7 @@ const level = (v: number, mx: number) => Math.pow(v / mx, 0.8);
 export interface HeatGeom { x0: number; y0: number; cw: number; ch: number }
 type BitsFn = (text: string, size: PixelSize, glyph: Glyph) => Bitmap;
 
-/** [weekday 0–6 (Monday first), hour 0–23] under the point, or null off the grid. */
+/** [weekday row 0–6 (Sunday first), hour 0–23] under the point, or null off the grid. */
 export function heatAt(g: HeatGeom, px: number, py: number): [number, number] | null {
   const h = Math.floor((px - g.x0) / g.cw), d = Math.floor((py - g.y0) / g.ch);
   return h >= 0 && h < 24 && d >= 0 && d < 7 ? [d, h] : null;
@@ -43,7 +44,7 @@ export function drawHeatUra(x: CanvasRenderingContext2D, grid: number[][], label
   };
   grid.forEach((row, d) => {
     const y0 = at(d, sy), rh = at(d + 1, sy) - y0 - 1;
-    glyphAt(lb[d], 0, Math.max(0, y0 + Math.floor((rh - size) / 2)), d >= 5 ? 0.32 : 0.5);
+    glyphAt(lb[d], 0, Math.max(0, y0 + Math.floor((rh - size) / 2)), d === 0 || d === 6 ? 0.32 : 0.5);
     row.forEach((v, h) => {
       const x0 = lw + at(h, sx), cw = lw + at(h + 1, sx) - x0 - 1;
       const k = v > 0 ? level(v, mx) : 0, glow = Math.round((0.15 + 0.7 * k) * 4) / 4;
@@ -68,7 +69,7 @@ export function drawHeatOmote(x: CanvasRenderingContext2D, grid: number[][], lab
   const cw = (g.w - LW_PX) / 24, ch = (g.h - BAND_PX) / 7, mx = Math.max(1, ...grid.flat());
   x.font = font(400); x.textAlign = "left"; x.textBaseline = "alphabetic";
   grid.forEach((row, d) => {
-    x.fillStyle = d >= 5 ? "#97a1ae" : "#5b6573";
+    x.fillStyle = d === 0 || d === 6 ? "#97a1ae" : "#5b6573";
     x.fillText(labels[d] ?? "", 0, d * ch + ch / 2 + 4);
     row.forEach((v, h) => {
       x.fillStyle = v > 0 ? `rgba(15,28,46,${(0.08 + 0.86 * level(v, mx)).toFixed(3)})` : "rgba(15,28,46,.035)";

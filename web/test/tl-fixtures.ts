@@ -2,9 +2,10 @@ import type { Note, Session, Timeline } from "../src/api/types";
 import { addDays, dayStart, DAY } from "../src/predict/time";
 
 /** A week timeline the way the server builds it (routes/weeks.ts): a session is listed under every Tokyo
- *  day it was active, with that day's share of its minutes; hidden ones only when includeHidden. */
-export function weekTl(week: string, monday: string, sessions: Session[], notes: Note[] = [], includeHidden = false): Timeline {
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+ *  day it was active, with that day's share of its minutes; hidden ones only when includeHidden. `start` is the
+ *  first of the seven days: the week's Sunday (the server's order); the frozen 週報 tests still pass a Monday. */
+export function weekTl(week: string, start: string, sessions: Session[], notes: Note[] = [], includeHidden = false): Timeline {
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const days = dates.map((date) => ({ date, minutes: 0, sessions: [] as Session[], notes: [] as Note[] }));
   let unassigned = 0, hidden = 0;
   for (const s of sessions) {

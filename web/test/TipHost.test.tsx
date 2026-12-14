@@ -14,7 +14,7 @@ import { buildSnapshot } from "../src/predict/snapshot";
 import { TipHost, useTip } from "../src/ui/TipHost";
 import { V2TestProvider } from "./helpers";
 
-const tip = () => document.body.querySelector(".tip")!;
+const tip = () => document.body.querySelector(".ov-tip-host")!;
 function Hot({ name }: { name: string }) {
   const set = useTip();
   return <div data-testid={name} onPointerMove={() => set({ x: 1, y: 1, body: name })} onPointerLeave={() => set(null)} />;

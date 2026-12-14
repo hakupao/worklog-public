@@ -1,0 +1,12 @@
+[
+  {"date":"2026-10-25","weekday":"Sun","week":"2026-W44","sunday":"2026-10-25","saturday":"2026-10-31"},
+  {"date":"2026-10-26","weekday":"Mon","week":"2026-W44","sunday":"2026-10-25","saturday":"2026-10-31"},
+  {"date":"2026-10-28","weekday":"Wed","week":"2026-W44","sunday":"2026-10-25","saturday":"2026-10-31"},
+  {"date":"2026-10-31","weekday":"Sat","week":"2026-W44","sunday":"2026-10-25","saturday":"2026-10-31"},
+  {"date":"2026-11-01","weekday":"Sun","week":"2026-W45","sunday":"2026-11-01","saturday":"2026-11-07"},
+  {"date":"2026-12-26","weekday":"Sat","week":"2026-W52","sunday":"2026-12-20","saturday":"2026-12-26"},
+  {"date":"2026-12-27","weekday":"Sun","week":"2026-W53","sunday":"2026-12-27","saturday":"2027-01-02"},
+  {"date":"2027-01-02","weekday":"Sat","week":"2026-W53","sunday":"2026-12-27","saturday":"2027-01-02"},
+  {"date":"2027-01-03","weekday":"Sun","week":"2027-W01","sunday":"2027-01-03","saturday":"2027-01-09"},
+  {"date":"2025-12-28","weekday":"Sun","week":"2026-W01","sunday":"2025-12-28","saturday":"2026-01-03"}
+]

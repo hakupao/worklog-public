@@ -1,7 +1,7 @@
 // GET /api/stats/sessions — copied verbatim into web/src/api/types.ts.
 export interface StatsTokens { input: number; output: number; cache_read: number; cache_write: number }
 export interface StatsSession {
-  id: string; machine: string; agent: "claude-code" | "codex"; task_id: string | null;
+  id: string; machine: string; agent: "claude-code" | "codex" | "antigravity"; task_id: string | null;
   started_at: string; ended_at: string; active_minutes: number; turns: number; files: number;
   intervals: [string, string][]; approx: boolean;
   tokens: Record<string, StatsTokens> | null; subagent_tokens: number | null;

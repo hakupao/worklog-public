@@ -1,8 +1,9 @@
 package harvest
 
 import (
-	"fmt"
 	"time"
+
+	"github.com/hakupao/worklog/collector/internal/week"
 )
 
 // jst is Asia/Tokyo; every bucket is read on its clock (spec §5.3).
@@ -14,11 +15,8 @@ func HourBucket(t time.Time) string { return t.In(jst).Format("2006-01-02T15") }
 // DayBucket is the JST date of t−5h: the day starts at 05:00 (O4b).
 func DayBucket(t time.Time) string { return t.Add(-5 * time.Hour).In(jst).Format("2006-01-02") }
 
-// WeekBucket is the ISO week of t's JST date, "2026-W43".
-func WeekBucket(t time.Time) string {
-	y, w := t.In(jst).ISOWeek()
-	return fmt.Sprintf("%d-W%02d", y, w)
-}
+// WeekBucket is the Sunday-first week of t's JST date, "2026-W43" (turns over Sunday 00:00).
+func WeekBucket(t time.Time) string { return week.Now(t) }
 
 // Due is which tiers and side jobs a run does (spec §5.3).
 type Due struct{ Hour, Review, PlanToday, PlanYesterday, Deliverables, Rescan bool }

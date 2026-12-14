@@ -30,6 +30,12 @@ describe("timeline state", () => {
     expect(readTl("#/v2/timeline/2026-W40?day=10-01", NOW).day).toBeNull();
     expect(readTl("#/v2/timeline/%E0", NOW).week).toBe("2026-W41");     // a broken escape falls back, never throws
   });
+  it("Sunday-first weeks: a Sunday's day stays in its own week, and is this week on a Sunday", () => {
+    expect(readTl("#/v2/timeline/2026-W44?day=2026-10-25", NOW).day).toBe("2026-10-25");
+    expect(readTl("#/v2/timeline/2026-W43?day=2026-10-25", NOW).day).toBeNull();
+    expect(readTl("#/v2/timeline/2026-W44?day=2026-10-31", NOW).day).toBe("2026-10-31");
+    expect(readTl("#/v2/timeline", new Date("2026-10-25T03:00:00Z")).week).toBe("2026-W44");   // Sun 10/25 12:00 JST
+  });
   it("a patch touches only its keys; the override keys survive", () => {
     const h = "#/v2/timeline/2026-W40?world=omote&unlinked=1";
     expect(tlHash(h, { day: "2026-10-01" })).toBe("#/v2/timeline/2026-W40?world=omote&unlinked=1&day=2026-10-01");

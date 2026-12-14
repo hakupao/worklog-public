@@ -1,10 +1,14 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { deferOf } from "../diag/events";
+import { diagIdOf, noteDiagError } from "../diag/middleware";
+import { withOp } from "../diag/op";
 import type { AppEnv } from "../env";
 import { isLang, langOf, type Lang } from "../i18n/langs";
 import { overrideId } from "../i18n/registry";
 import { dropUnchanged, localize } from "../i18n/store";
 import { translateSoon } from "../i18n/sweep";
+// format check only: same key set
 import { weekRange } from "../jst";
 import { loadDigestContext } from "../report/digest-context";
 import { DIGEST_SCHEMA, DIGEST_SCHEMA_WEEK, LIMITS, ONELINER_CAP, SYSTEM_DAY, SYSTEM_ONELINER, SYSTEM_WEEK, autoDigests, capLines, digestId, digestInputs, digestOne, digestsOf, hashOf, loadInputs, refreshDigests, weekInputOf } from "../report/digests";
@@ -126,7 +130,7 @@ reports.patch("/:week/digests/:day", async (c) => {
     const auto = autoDigests(c.env);
     if (auto) {
       try {
-        c.executionCtx.waitUntil(refreshDigests(c.env, week).catch((e) => console.error("[digest] regenerate", e)));
+        c.executionCtx.waitUntil(refreshDigests(c.env, week, { diagId: diagIdOf(c) }).catch((e) => console.error("[digest] regenerate", e)));
       } catch { /* no execution context */ }
     }
     return c.json({ ...(await digestOne(db, week, day, lang)), auto });
@@ -258,21 +262,33 @@ reports.get("/:week/pdf", async (c) => {
   const lang = exportLang(c);
   if (!lang) return invalidLang(c);
   if (!reportWeekRange(week)) return invalidWeek(c);
-  if (!c.env.BROWSER) return c.json({ error: "pdf unavailable" }, 503);
+  if (!c.env.BROWSER) {
+    noteDiagError(c, "pdf unavailable");
+    return c.json({ error: "pdf unavailable" }, 503);
+  }
   const html = renderReportHtml(await composedPdfData(db, week, lang));
   try {
-    const { pdf } = await pdfDeps.htmlToPdf(c.env.BROWSER, html);
+    const browser = c.env.BROWSER;
+    const { pdf } = await withOp(c.env, deferOf(c), { id: diagIdOf(c), name: "pdf.render", context: { week, lang }, announce: true }, async (op) => {
+      try {
+        return await pdfDeps.htmlToPdf(browser, html, op);
+      } catch (e) {
+        if (e instanceof PdfBusy) op.note({ busy: true, retry_after: e.retryAfter });
+        throw e;
+      }
+    });
     await recordDownload(db, week, "pdf");
     return c.body(new Uint8Array(pdf), 200, { // a copy: c.body wants an ArrayBuffer-backed view
       "Content-Type": "application/pdf",
       "Content-Disposition": `attachment; filename="${week}-${lang}.pdf"`,
     });
   } catch (e) {
+    noteDiagError(c, e);
     if (e instanceof PdfBusy) {
       c.header("Retry-After", String(e.retryAfter));
       return c.json({ error: "pdf busy", retry_after: e.retryAfter }, 503);
     }
-    console.error("[pdf] render failed", e);
+    console.error(`[pdf] render failed: ${(e as Error)?.stack ?? e}`);
     return c.json({ error: "pdf failed" }, 502);
   }
 });
@@ -327,6 +343,7 @@ reports.get("/:week/:template/xlsx", async (c) => {
 reports.put("/:week/:template/cells", async (c) => {
   const t = target(c, c.req.param("week"), c.req.param("template"));
   if (t instanceof Response) return t;
+  // format check only: same key set as the Sunday-first week
   if (!weekRange(t.week)) return invalidWeek(c);
   const parsed = OverridePut.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return invalid(c, parsed.error);

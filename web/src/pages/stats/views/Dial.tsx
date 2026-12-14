@@ -21,6 +21,7 @@ import { defaultDialDay, deriveDial, dialAt, dialGeom, DIAL_HEIGHT, drawDialOmot
 import { hm } from "../viz/fmt";
 import { tv } from "../viz/strings";
 import { dayLabel, DayKeys, SessionTip, useViewHover } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 /** 大圆表盘: one 5:00 day as a 24-hour face — sessions as arcs in greedy lanes, the concurrency ring, the now hand
  *  (moved once a minute, on the day that holds now). The latest day with three hours or more opens first; the day
@@ -59,7 +60,7 @@ function Face({ dial, now }: { dial: D; now: number | null }) {
   const label = mdOf(dial.day.date);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawDialOmote(x, dial, hover, label, { w, h }, bodyFont) : drawDialUra(x, dial, hover, label, { w, h, offX, offY }, glyphOf(lang));
-  }, [dial, hover, label, world, lang, tick], cv);
+  }, [dial, hover, label, world, lang, tick], cv, { dataDeps: [dial] });
   const hand = useCanvas((x, w, h, offX, offY) => {
     const g = dialGeom({ w, h, offX, offY }, world === "ura", dial.lanes);
     if (now === null) x.clearRect(0, 0, w, h);
@@ -76,7 +77,7 @@ function Face({ dial, now }: { dial: D; now: number | null }) {
       return;
     }
     setHoverTask(null);
-    setTip(hit ? { x: e.clientX, y: e.clientY, body: <div className="m">{hit.c ? tv(lang, "tip.at", { t: hm(hit.ms), c: hit.c }) : tv(lang, "tip.idle", { t: hm(hit.ms) })}</div> } : null);
+    setTip(hit ? { x: e.clientX, y: e.clientY, body: <TipK>{hit.c ? tv(lang, "tip.at", { t: hm(hit.ms), c: hit.c }) : tv(lang, "tip.idle", { t: hm(hit.ms) })}</TipK> } : null);
   };
   return (
     <div className="sv-stack" style={{ height: DIAL_HEIGHT }}>

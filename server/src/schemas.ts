@@ -148,7 +148,7 @@ const SessionArtifacts = z.array(SessionArtifact);
 export const SessionIn = z.object({
   id: z.string().min(2),
   machine: z.string().min(1),
-  agent: z.enum(["claude-code", "codex"]),
+  agent: z.enum(["claude-code", "codex", "antigravity"]),
   session_id: z.string().min(1),
   cwd: z.string(),
   started_at: z.string().min(1),
@@ -186,7 +186,7 @@ export const HeartbeatIn = z.object({
   updated: z.number().int().min(0),
 });
 
-const SessionRef = { agent: z.enum(["claude-code", "codex"]), session_id: z.string().min(1) };
+const SessionRef = { agent: z.enum(["claude-code", "codex", "antigravity"]), session_id: z.string().min(1) };
 
 // The pre-tokens backfill body. Still accepted: machines that have not pulled keep sending it.
 export const SessionFilesIn = z.object({

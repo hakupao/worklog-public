@@ -9,6 +9,7 @@ import dbUrl from "./demo.sqlite?url";
 import { createDemoApp, toAppRequest, type DemoApp } from "./app";
 import { mountBanner } from "./banner";
 import { installFetch } from "./fetch";
+import { toast } from "../src/components/Toast";
 
 /** `?world=omote|ura` and `?lang=zh|ja|en` (before the #hash) preset those prefs, so a link — the README's, the
  *  screenshot script's — can open the demo in a given world and language. The database resets on reload anyway. */
@@ -38,6 +39,8 @@ async function boot(): Promise<void> {
   await applyQueryPrefs(app);
   installFetch(app);
   mountBanner();
+  // test hook for scripts/overlay-shots.mjs (demo build only, never in src/main.tsx)
+  (window as unknown as { __wlToast?: typeof toast }).__wlToast = toast;
   await import("../src/main");
 }
 

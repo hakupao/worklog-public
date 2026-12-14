@@ -94,6 +94,15 @@ describe("App shell", () => {
     expect(window.location.hash).toBe("#/v2/tasks/T1");
   });
 
+  it("leaving #/m before the phone chunk mounts clears the painted <html> background", async () => {
+    vi.stubGlobal("fetch", routedFetch({}));
+    window.location.hash = "#/m/now";
+    render(<App />);
+    expect(document.documentElement.style.backgroundColor).not.toBe("");
+    act(() => { window.location.hash = "#/v2/usage"; });
+    await waitFor(() => expect(document.documentElement.style.backgroundColor).toBe(""));
+  });
+
   it("contract 4: an UnauthorizedError from any request shows the persistent banner", async () => {
     vi.stubGlobal("fetch", routedFetch({ "/api/": { __status: 401 } }));
     window.location.hash = "#/v2/usage";
@@ -112,10 +121,12 @@ describe("App shell", () => {
       act(() => {
         vi.advanceTimersByTime(5000);
       });
+      act(() => { vi.advanceTimersByTime(500); }); // the exit hold
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
       act(() => toast.info("提示"));
       fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+      act(() => { vi.advanceTimersByTime(500); });
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -138,6 +149,7 @@ describe("App shell", () => {
       act(() => {
         vi.advanceTimersByTime(5000); // now at 10s total
       });
+      act(() => { vi.advanceTimersByTime(500); }); // the exit hold
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();

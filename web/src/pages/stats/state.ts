@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { subscribeHash } from "../../lib/hash";
 import { todayJst } from "../../lib/jst";
+import { swapIntent } from "../../motion/intent";
 import { type Preset, PRESETS, rangeAt } from "./range";
 import { jstDate } from "../../predict/time";
 import { readQuery, replaceHash, withQuery } from "../../route";
@@ -46,7 +47,12 @@ export function useSt(): St {
   // the ranges end today: re-read at 00:00 Tokyo too, not only when the address changes
   const today = jstDate(useMinute().getTime());
   const st = useMemo(() => readSt(hash), [hash, today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setPreset = useCallback((preset: Preset) => replaceHash(stHash(window.location.hash, { preset, back: 0 })), []);
-  const setBack = useCallback((back: number) => replaceHash(stHash(window.location.hash, { back })), []);
+  // a range change is a swap intent (§8) and fetches the range: ‹ › carry their direction (a larger `back` is further
+  // into the past)
+  const setPreset = useCallback((preset: Preset) => { swapIntent(0); replaceHash(stHash(window.location.hash, { preset, back: 0 })); }, []);
+  const setBack = useCallback((back: number) => {
+    swapIntent(Math.sign(readSt(window.location.hash).back - back) as -1 | 0 | 1);
+    replaceHash(stHash(window.location.hash, { back }));
+  }, []);
   return useMemo(() => ({ st, setPreset, setBack }), [st, setPreset, setBack]);
 }

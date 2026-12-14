@@ -6,8 +6,9 @@ import type { Note, Task } from "../../src/api/types";
 import { NoteForm } from "../../src/components/NoteForm";
 import { toast } from "../../src/components/Toast";
 import * as jst from "../../src/lib/jst";
+import { listLabels, pickOption } from "../helpers";
 
-const WEEK = "2026-W39"; // 2026-09-21 .. 2026-09-27
+const WEEK = "2026-W39"; // Sun 2026-09-20 .. Sat 2026-09-26
 const OTHER_WEEK_DATE = "2026-09-14"; // W38 — outside WEEK
 
 const baseTask: Task = {
@@ -152,8 +153,8 @@ describe("NoteForm", () => {
       renderForm({}, { "POST /api/notes": createNoteRoute(requests) });
       fireEvent.change(screen.getByLabelText("内容"), { target: { value: "跟进案件" } });
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: baseTask.id } });
+      await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+      pickOption(select, `${baseTask.id} ${baseTask.title}`);
       fireEvent.click(screen.getByRole("button", { name: "添加" }));
       await waitFor(() => expect(requests).toHaveLength(1));
       expect(requests[0].task_id).toBe(baseTask.id);
@@ -256,6 +257,27 @@ describe("NoteForm", () => {
       expect(window.location.hash).toBe(`#/m/tl/${OTHER_WEEK_DATE}`);
     });
 
+    it("Sunday-first weeks: a Sunday is inside its own week, and the 前往 of an outside Sunday opens that week", async () => {
+      const infoSpy = vi.spyOn(toast, "info");
+      const { onClose } = renderForm({ initialDate: "2026-10-25", week: "2026-W44", directoryFilterActive: false });
+      fireEvent.change(screen.getByLabelText("内容"), { target: { value: "内容" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(infoSpy).not.toHaveBeenCalled();
+    });
+
+    it("Sunday-first weeks: Sun 10/25 seen from W43 toasts, and 前往 opens W44", async () => {
+      const infoSpy = vi.spyOn(toast, "info");
+      renderForm({ initialDate: "2026-10-25", week: "2026-W43", directoryFilterActive: false });
+      fireEvent.change(screen.getByLabelText("内容"), { target: { value: "内容" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加" }));
+      await waitFor(() => expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("10/25"), expect.objectContaining({ label: "前往" })));
+      const action = infoSpy.mock.calls.find((c) => String(c[0]).includes("10/25"))![1] as { onClick: () => void };
+      window.location.hash = "#/v2/now";
+      action.onClick();
+      expect(window.location.hash).toBe("#/v2/timeline/2026-W44");
+    });
+
     it("shows the filtered-notes toast instead when the date is inside the week but the directory filter is active", async () => {
       const infoSpy = vi.spyOn(toast, "info");
       renderForm({ initialDate: "2026-09-21", week: WEEK, directoryFilterActive: true });
@@ -291,13 +313,12 @@ describe("NoteForm", () => {
     const { onClose } = renderForm();
     fireEvent.change(screen.getByLabelText("内容"), { target: { value: "还没保存的内容" } });
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    fireEvent.change(select, { target: { value: "__new__" } });
+    pickOption(select, "＋ 新建案件…");
     const dialog = await screen.findByRole("dialog");
 
     fireEvent.keyDown(dialog, { key: "Escape" });
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());   // after its exit frames
     expect(screen.getByLabelText("内容")).toBeInTheDocument(); // the note form itself is still here
     expect((screen.getByLabelText("内容") as HTMLInputElement).value).toBe("还没保存的内容");
     expect(onClose).not.toHaveBeenCalled();
@@ -311,7 +332,8 @@ describe("NoteForm", () => {
     const { onClose } = renderForm();
     fireEvent.change(screen.getByLabelText("内容"), { target: { value: "还没保存的内容" } });
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
+    await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+    fireEvent.click(select);                                   // the popup shut again: this Esc is the picker's own
 
     fireEvent.keyDown(select, { key: "Escape" });
 
@@ -365,6 +387,16 @@ describe("NoteForm", () => {
     fireEvent.compositionStart(hoursBox);
     fireEvent.keyDown(hoursBox, { key: "Enter", keyCode: 229, isComposing: true });
     fireEvent.compositionEnd(hoursBox);
+    expect(postCalls(fetchMock)).toBe(0);
+  });
+
+  it("a partial date (2026-10-) blocks 添加: no POST, the date field says why (overlays Task 8 fix 1)", async () => {
+    const { fetchMock } = renderForm();
+    fireEvent.change(screen.getByLabelText("内容"), { target: { value: "开了个会" } });
+    fireEvent.change(screen.getByLabelText("日期"), { target: { value: "2026-10-" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请输入有效日期");
+    await new Promise((r) => setTimeout(r, 20));
     expect(postCalls(fetchMock)).toBe(0);
   });
 });

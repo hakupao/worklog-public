@@ -51,7 +51,7 @@ describe("统计 daily bars (里)", () => {
     expect(at(cy(17)).map((p) => ix(p.x))).toEqual(Array.from({ length: 42 }, (_, i) => i * 2));
   });
 
-  it("labels are dot glyphs: 8h, 24h, and the first and last dates (Mondays only when they fit)", () => {
+  it("labels are dot glyphs: 8h, 24h, and the first and last dates (Sundays only when they fit)", () => {
     const glyphs = lits(draw(one).calls, C.AMBER).length - lits(draw().calls, C.AMBER).length;
     expect(glyphs).toBe(4);
   });
@@ -136,6 +136,15 @@ describe("统计 daily bars (表)", () => {
     expect(line("rgba(15,28,46,.12)")).toContainEqual([0, 101, 272, 1]);
     const text = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
     expect(text).toEqual(expect.arrayContaining(["8h", "24h", "9/28", "10/4"]));
+  });
+
+  it("the dates between the first and last are the week starts: Sundays, not Mondays", () => {
+    // Sat 9/26 … Fri 10/16: Sundays 9/27, 10/4, 10/11 inside; wide enough for every label
+    const days = Array.from({ length: 21 }, (_, i) => ({ date: new Date(Date.UTC(2026, 8, 26 + i)).toISOString().slice(0, 10), minutes: 60 }));
+    const r = rec();
+    drawDailyOmote(r.ctx, days, { w: 900, h: 138 }, (wt) => `${wt} 11px x`);
+    const dates = r.calls.filter((c) => c.op === "fillText").map((c) => String(c.args[0])).filter((s) => s.includes("/"));
+    expect(dates).toEqual(["9/26", "9/27", "10/4", "10/11", "10/16"]);
   });
 
   it("a single day (今天) is a bar no wider than a week's", () => {

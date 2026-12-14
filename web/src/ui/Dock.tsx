@@ -4,9 +4,11 @@ import { t } from "../i18n/t";
 import { setMobileOptOut } from "../m/route";
 import { withoutOverride } from "../prefs/overrides";
 import { LANGS, type Lang } from "../prefs/types";
+import { isNavigating, navigate } from "../motion/page";
 import { replaceHash, v2Href, type V2Page } from "../route";
-import { leave, toggleWorld } from "../world/transitions";
+import { toggleWorld } from "../world/transitions";
 import { useV2 } from "./context";
+import { Lit } from "./ov/parts";
 
 const NAV: V2Page[] = ["now", "timeline", "tasks", "plan", "report", "stats", "usage"];
 
@@ -73,36 +75,39 @@ export function Dock({ page, onNote }: { page: V2Page; onNote: () => void }) {
     return () => { delete document.documentElement.dataset.dock; };
   }, [prefs.dock]);
   const go = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
-    // Same page: no hashchange would follow, so a fade-out would leave the page dark. Do nothing.
-    if (window.location.hash.split("?")[0] === href) return;
-    leave(() => { window.location.hash = href; });
+    // The open page's own key: nothing (its query, a filter, stays) — unless a fade-out is running (rapid clicks),
+    // which navigate() then undoes, so the newest click wins.
+    if (!isNavigating() && window.location.hash.split("?")[0] === href) return;
+    navigate(href);
   };
   const link = (p: V2Page, key: StrKey) => (
     <a key={p} className={`dk${p === page ? " on" : ""}`} href={v2Href(p)} aria-current={p === page ? "page" : undefined}
-      onClick={(e) => go(e, v2Href(p))}>{t(lang, key)}</a>
+      onClick={(e) => go(e, v2Href(p))}><Lit text={t(lang, key)} role="btn" tone={p === page ? "primary" : "plain"} /></a>
   );
   return (
     <>
-    <nav ref={nav} className={`dock lg2${up ? "" : " away"}`} id="dock" data-edge="12" aria-label={t(lang, "nav.pages")}>
-      <span className="brand"><i />{t(lang, "nav.brand")}</span>
-      {NAV.map((p) => link(p, `nav.${p}` as StrKey))}
-      <span className="sep" />
-      <div className="seg" role="group" aria-label={t(lang, "nav.langGroup")}>
-        {LANGS.map((l: Lang) => (
-          <button key={l} type="button" className={`dk${l === lang ? " on" : ""}`} aria-pressed={l === lang}
-            onClick={(e) => { dropHashOverride("lang"); setLang(l, e.currentTarget); }}>{t(lang, `lang.${l}` as StrKey)}</button>
-        ))}
+    {/* Two plates at the bottom corners; the nav itself is a click-through strip that rises and sinks as one. */}
+    <nav ref={nav} className={`dock${up ? "" : " away"}`} id="dock" aria-label={t(lang, "nav.pages")}>
+      <div className="dk-plate">
+        <span className="brand"><i /><Lit text={t(lang, "nav.brand")} role="btn" /></span>
+        {NAV.map((p) => link(p, `nav.${p}` as StrKey))}
       </div>
-      <span className="sep" />
-      <button id="wBtn" type="button" className="dk wbtn" title="W" aria-label={t(lang, "world.toggle")}
-        onClick={(e) => { dropHashOverride("world"); void toggleWorld(e.currentTarget); }}><i /><span>{t(lang, "world.label")}</span></button>
-      {link("settings", "nav.settings")}
-      <span className="sep" />
-      <button type="button" className="dk amber" onClick={onNote}>{t(lang, "nav.note")}</button>
+      <div className="dk-plate">
+        <div className="seg" role="group" aria-label={t(lang, "nav.langGroup")}>
+          {LANGS.map((l: Lang) => (
+            <button key={l} type="button" className={`dk${l === lang ? " on" : ""}`} aria-pressed={l === lang}
+              onClick={(e) => { dropHashOverride("lang"); setLang(l, e.currentTarget); }}><Lit text={t(lang, `lang.${l}` as StrKey)} role="btn" tone={l === lang ? "primary" : "plain"} /></button>
+          ))}
+        </div>
+        <button id="wBtn" type="button" className="dk wbtn" title="W" aria-label={t(lang, "world.toggle")}
+          onClick={(e) => { dropHashOverride("world"); void toggleWorld(e.currentTarget); }}><i /><span><Lit text={t(lang, "world.label")} role="btn" /></span></button>
+        {link("settings", "nav.settings")}
+        <button type="button" className="dk amber" onClick={onNote}><Lit text={t(lang, "nav.note")} role="btn" tone="primary" /></button>
+      </div>
     </nav>
-    {auto && <span className="dock-hint" aria-hidden="true" />}
+    {auto && <><span className="dock-hint l" aria-hidden="true" /><span className="dock-hint r" aria-hidden="true" /></>}
     {/* outside the dock: the dock is transformed (a containing block for fixed children) and clipped on a phone */}
     <a className="dk mob" href="#/m/now" onClick={() => setMobileOptOut(false)}>{t(lang, "m.mobile")}</a>
     </>

@@ -21,12 +21,14 @@ import { ScenePlate } from "./now/ScenePlate";
 import { SimRail } from "./now/SimRail";
 import { useSim } from "./now/sim";
 import { TimeStrip } from "./now/TimeStrip";
+import { Uptime } from "./now/Uptime";
 import { useNowData } from "./now/useNowData";
+import { diagIdOf, withDiag } from "../diag/report";
 
-const LEFT = ["now.scene", "now.dia"], RIGHT = ["now.run", "now.next", "now.plan", "now.info", "now.cost"];
+const LEFT = ["now.scene", "now.dia"], RIGHT = ["now.run", "now.next", "now.plan", "now.info", "now.cost", "now.uptime"];
 
 /** 此刻 (relayout spec §2.1, layout C3a): the home board. Left: the scene plate over today's run chart; right: running,
- *  next, today's plan, status, AI cost; below, across the page: the title block (countdowns, month, date). */
+ *  next, today's plan, status, AI cost, harvest uptime; below, across the page: the title block (countdowns, month, date). */
 export function NowPage() {
   const { prefs, lang } = useV2();
   const live = useNowData();
@@ -41,7 +43,7 @@ export function NowPage() {
     <TipHost>
       {snap && pred
         ? <NowBoard snap={snap} pred={pred} />
-        : <section className="now now-wait"><Led ui tier={2} fit text={t(lang, live.error ? "now.error" : "now.loading")} /></section>}
+        : <section className="now now-wait"><Led ui tier={2} fit text={withDiag(t(lang, live.error ? "now.error" : "now.loading"), diagIdOf(live.error))} /></section>}
       {sim.on && <SimRail scenario={sim.scenario} pick={sim.pick} />}
     </TipHost>
   );
@@ -74,6 +76,7 @@ function NowBoard({ snap, pred }: { snap: Snapshot; pred: Prediction }) {
               )}
               <Mod id="now.info"><InfoPanel pred={pred} snap={snap} /></Mod>
               <Mod id="now.cost"><CostPanel snap={snap} /></Mod>
+              <Mod id="now.uptime"><Uptime /></Mod>
             </aside>
           )}
         </div>

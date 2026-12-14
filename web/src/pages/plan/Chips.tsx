@@ -34,14 +34,18 @@ export function Chips({ tasks, onChange, onEscape }: {
     const a = document.activeElement;
     if (a && a !== document.body && box.current?.contains(a)) return;
     const xs = box.current?.querySelectorAll<HTMLElement>("button") ?? [];
-    (xs[i] ?? xs[i - 1] ?? box.current?.querySelector<HTMLElement>("select"))?.focus();
+    (xs[i] ?? xs[i - 1] ?? box.current?.querySelector<HTMLElement>("[role=combobox]"))?.focus();
   }, [sig]);
   return (
     <span ref={box} className="chips"
-      onKeyDownCapture={(e) => { if (e.key === "Escape" && (e.target as HTMLElement).tagName === "SELECT" && !isComposingEvent(e, false)) onEscape(); }}>
+      onKeyDownCapture={(e) => {
+        // the picker's Esc closes the drawer only once its popup is shut (the first Esc on an open list closes the list)
+        const el = e.target as HTMLElement;
+        if (e.key === "Escape" && el.getAttribute("role") === "combobox" && el.getAttribute("aria-expanded") !== "true" && !isComposingEvent(e, false)) onEscape();
+      }}>
       {tasks.length === 0 && <span className="mute">{t(lang, "pl.d.noTasks")}</span>}
       {tasks.map((x, i) => (
-        <span key={x.id} className={`chip tchip lg2-fill${x.status === "done" ? " done" : ""}`} style={{ "--lc": lineColor(x.id) } as CSSProperties}>
+        <span key={x.id} className={`chip tchip${x.status === "done" ? " done" : ""}`} style={{ "--lc": lineColor(x.id) } as CSSProperties}>
           <TaskBadge id={x.id} height={BADGE_H.chip} /><span>{x.title}</span>
           <button type="button" aria-label={t(lang, "pl.d.rmTask", { c: taskCode(x.id) })}
             onClick={() => { gone.current = i; void onChange({ remove: x.id }); }}>×</button>

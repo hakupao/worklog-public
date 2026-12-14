@@ -103,7 +103,7 @@ export function plServer(o: { items?: PlanItem[]; days?: Record<string, DayPlan 
       return json(it);
     }
     if (url.startsWith("/api/machines")) return json([machine("macmini", "2026-10-02 14:12")]);
-    if (url.startsWith("/api/weeks/2026-W40/")) return json(weekTl("2026-W40", "2026-09-28", db.sessions));
+    if (url.startsWith("/api/weeks/2026-W40/")) return json(weekTl("2026-W40", "2026-09-27", db.sessions));
     if (url.startsWith("/api/weeks/")) {
       const w = path.split("/")[3];
       return json({ week: w, days: [], total_minutes: 0, unassigned: 0, hidden: 0 });

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys } from "../../api/queries";
 import type { ReportDownload, ReportPreview, Task, Timeline } from "../../api/types";
 import { reportWeekDates, weekOfDate } from "../../lib/jst";
@@ -78,9 +79,9 @@ export function useReportData(week: string): ReportData {
   const lastDownload = downloads
     ?.reduce<ReportDownload | null>((a, d) => (!a || d.at > a.at ? d : a), null) ?? null;
   const { refetch: refetchReport } = report, { refetch: refetchTl } = tl, { refetch: refetchSat } = tlSat, { refetch: refetchDl } = dl;
-  const refetch = useCallback(() => { void refetchReport(); }, [refetchReport]);
-  const refetchTimeline = useCallback(() => { void refetchSat(); void refetchTl(); }, [refetchSat, refetchTl]);
-  const refetchDownloads = useCallback(() => { void refetchDl(); }, [refetchDl]);
+  const refetch = useCallback(() => ownRefetch(() => { void refetchReport(); }), [refetchReport]);
+  const refetchTimeline = useCallback(() => ownRefetch(() => { void refetchSat(); void refetchTl(); }), [refetchSat, refetchTl]);
+  const refetchDownloads = useCallback(() => ownRefetch(() => { void refetchDl(); }), [refetchDl]);
   return {
     preview,
     error: report.error ?? null,

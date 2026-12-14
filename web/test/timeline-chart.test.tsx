@@ -17,7 +17,7 @@ const T = (s: string) => Date.parse(J(s));
 const tasks = [task("A", "alpha"), task("B", "beta")];
 const byId = Object.fromEntries(tasks.map((x) => [x.id, x]));
 const L = layoutWeek({
-  timeline: weekTl("2026-W40", "2026-09-28", [
+  timeline: weekTl("2026-W40", "2026-09-27", [
     session("s1", "2026-10-01 10:00", "2026-10-01 11:00", { task_id: "A" }),
     session("s2", "2026-10-01 13:00", "2026-10-01 13:30"),
     session("s3", "2026-10-02 13:30", "2026-10-02 14:10", { task_id: "B" }),
@@ -94,7 +94,7 @@ describe("week chart drawing", () => {
     // one stub dot per label: 13 hours (9–21), those within 16 dots of now give way to "14:20" — at PITCH 2 only 14
     // (≈29px off; 15 is ≈49px off, past the 32px clearance), so 12 hours + the clock
     expect(u.calls.filter((c) => c.op === "drawImage" || c.op === "fill").length).toBe(13);
-    const past = layoutWeek({ timeline: weekTl("2026-W39", "2026-09-21", []), tasks, machines: [], now: T("2026-10-02 14:20"), runningMin: 10 });
+    const past = layoutWeek({ timeline: weekTl("2026-W39", "2026-09-20", []), tasks, machines: [], now: T("2026-10-02 14:20"), runningMin: 10 });
     const p = rec(); drawRulerOmote(p.ctx, past, g3);
     expect(p.calls.filter((c) => c.op === "fillText").map((c) => c.args[0])).not.toContain("14:20");
   });
@@ -145,7 +145,7 @@ describe("WeekChart", () => {
   });
   it("a day with an unpriced session marks its cost with *", async () => {
     const L2 = layoutWeek({
-      timeline: weekTl("2026-W40", "2026-09-28", [session("x", "2026-10-01 10:00", "2026-10-01 11:00", { task_id: "A" }, null)]),
+      timeline: weekTl("2026-W40", "2026-09-27", [session("x", "2026-10-01 10:00", "2026-10-01 11:00", { task_id: "A" }, null)]),
       tasks, machines: [], now: T("2026-10-02 14:20"), runningMin: 10,
     });
     const { container } = render(<V2TestProvider><TipHost><WeekChart L={L2} sel={null} onlyUnlinked={false} tasks={byId} onSelect={() => {}} onOpen={() => {}} /></TipHost></V2TestProvider>);
@@ -161,7 +161,7 @@ describe("WeekChart", () => {
       } as never);
     };
     const L3 = layoutWeek({
-      timeline: weekTl("2026-W40", "2026-09-28", [
+      timeline: weekTl("2026-W40", "2026-09-27", [
         session("e", "2026-10-02 09:00", "2026-10-02 10:00", { task_id: "B" }),
         session("r", "2026-10-02 13:30", "2026-10-02 14:10", { task_id: "B" }),
       ]),
@@ -175,7 +175,7 @@ describe("WeekChart", () => {
       <V2TestProvider><TipHost><WeekChart L={Lx} sel={null} onlyUnlinked={false} tasks={byId} onSelect={onSelect} onOpen={onOpen} /></TipHost></V2TestProvider>
     );
     const cv = (c: Element) => c.querySelector('.band[data-day="2026-10-02"] .cv canvas')!;
-    const tip = () => document.body.querySelector(".tip")!;
+    const tip = () => document.body.querySelector(".ov-tip-host")!;
     it("the tip says 运行中 only for the session that runs, not for its finished sibling on the same line", async () => {
       onCanvas();
       const { container } = render(view(L3));

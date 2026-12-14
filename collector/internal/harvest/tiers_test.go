@@ -34,12 +34,12 @@ func TestBucketsAreJST(t *testing.T) {
 		{"day 04:59 is the previous day", DayBucket, jstAt(2026, 10, 21, 4, 59), "2026-10-20"},
 		{"day 05:00 is today", DayBucket, jstAt(2026, 10, 21, 5, 0), "2026-10-21"},
 		{"day from UTC", DayBucket, time.Date(2026, 10, 20, 20, 0, 0, 0, time.UTC), "2026-10-21"},
-		{"week Sun 23:59", WeekBucket, jstAt(2026, 10, 25, 23, 59), "2026-W43"},
-		{"week Mon 00:00", WeekBucket, jstAt(2026, 10, 26, 0, 0), "2026-W44"},
-		{"week Mon 00:00 from UTC", WeekBucket, time.Date(2026, 10, 25, 15, 0, 0, 0, time.UTC), "2026-W44"},
+		{"week Sat 23:59:59 from UTC", WeekBucket, time.Date(2026, 10, 24, 14, 59, 59, 0, time.UTC), "2026-W43"},
+		{"week Sun 00:00 from UTC", WeekBucket, time.Date(2026, 10, 24, 15, 0, 0, 0, time.UTC), "2026-W44"},
+		{"week Mon is still the Sunday's week", WeekBucket, jstAt(2026, 10, 26, 0, 0), "2026-W44"},
 		{"week 2026-W53 Thu", WeekBucket, jstAt(2026, 12, 31, 12, 0), "2026-W53"},
-		{"week 2026-W53 Sun", WeekBucket, jstAt(2027, 1, 3, 23, 59), "2026-W53"},
-		{"week 2027-W01 Mon", WeekBucket, jstAt(2027, 1, 4, 0, 0), "2027-W01"},
+		{"week 2026-W53 Sat", WeekBucket, jstAt(2027, 1, 2, 23, 59), "2026-W53"},
+		{"week 2027-W01 Sun", WeekBucket, jstAt(2027, 1, 3, 0, 0), "2027-W01"},
 	} {
 		if got := c.f(c.at); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
@@ -276,6 +276,29 @@ func TestReviewLlmFailedRetriesAtTheNextHourNotTheNextRun(t *testing.T) {
 		if DueJobs(cs, jstAt(2026, 10, 19, 12, 0)).Review {
 			t.Errorf("%s: review due after it was stored this week", result)
 		}
+	}
+}
+
+// The review bucket turns over at Sunday 00:00 Tokyo, once a week (A2 guard).
+func TestReviewIsDueOnceAWeekFromSundayMidnight(t *testing.T) {
+	cs := emptyCollectorState()
+	Record(cs, jstAt(2026, 10, 27, 10, 0), "review", "exists") // Tue of W44
+	if DueJobs(cs, jstAt(2026, 10, 31, 23, 59)).Review {
+		t.Fatal("review due on Saturday 23:59, still W44")
+	}
+	sun := jstAt(2026, 11, 1, 0, 0)
+	if !DueJobs(cs, sun).Review || WeekBucket(sun) != "2026-W45" {
+		t.Fatalf("Sunday 00:00: review not due for W45 (bucket %s)", WeekBucket(sun))
+	}
+	Record(cs, sun, "review", "exists")
+	for _, at := range []time.Time{sun.Add(time.Hour), jstAt(2026, 11, 2, 9, 0), jstAt(2026, 11, 7, 23, 59)} {
+		if DueJobs(cs, at).Review {
+			t.Errorf("%v: review due again within W45", at)
+		}
+	}
+	next := jstAt(2026, 11, 8, 0, 0)
+	if !DueJobs(cs, next).Review || WeekBucket(next) != "2026-W46" {
+		t.Fatalf("next Sunday: review not due for W46 (bucket %s)", WeekBucket(next))
 	}
 }
 

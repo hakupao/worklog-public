@@ -36,6 +36,7 @@ type option struct {
 type command struct {
 	name string
 	args []string // positional names, upper case as click's metavars
+	opt  []string // positionals that may be left out, after args
 	opts []option
 	help string
 	sub  []*command
@@ -131,7 +132,7 @@ func (c *command) parse(path string, argv []string) (p *parsed, help bool, err *
 	if len(p.args) < len(c.args) {
 		return fail("Missing argument '%s'.", c.args[len(p.args)])
 	}
-	if extra := p.args[len(c.args):]; len(extra) > 0 {
+	if extra := p.args[min(len(p.args), len(c.args)+len(c.opt)):]; len(extra) > 0 {
 		s := ""
 		if len(extra) > 1 {
 			s = "s"

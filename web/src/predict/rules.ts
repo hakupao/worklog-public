@@ -1,9 +1,9 @@
 import type { DayStatus, PlanItem } from "../api/types";
 import type { StrKey } from "../i18n/strings";
-import { shiftWeek } from "../lib/jst";
+import { shiftWeek, weekStartOf } from "../lib/jst";
 import type { RuleId, RuleParams } from "../prefs/types";
 import { minutesOn, type Snapshot, type SnapSession } from "./snapshot";
-import { MIN, addDays, dayStart, daysBetween, hmOf, jstDate, mdOf, weekdayOfDate } from "./time";
+import { MIN, addDays, dayStart, daysBetween, hmOf, jstDate, mdOf } from "./time";
 import type { Hit, When, WhenKey } from "./types";
 
 /** 关联 opens the timeline's 未关联 filter (sub-project 3 replaced the old #/unlinked page for these links). */
@@ -34,19 +34,19 @@ function mostCommon(xs: string[]): string | null {
   for (const [x, c] of n) if (c > k) { best = x; k = c; }
   return best;
 }
-/** The seven Tokyo dates of the snapshot's ISO week, Monday first. */
+/** The seven Tokyo dates of the snapshot's week, Sunday first. */
 export function weekDates(s: Snapshot): string[] {
-  const mon = addDays(s.date, 1 - weekdayOfDate(s.date));
-  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  const sun = weekStartOf(s.date);
+  return Array.from({ length: 7 }, (_, i) => addDays(sun, i));
 }
 const unlinkedOn = (s: Snapshot, dates: string[]) => s.sessions.filter((x) => x.taskId === null && x.days.some((d) => dates.includes(d)));
 const minutesIn = (list: SnapSession[], dates: string[]) => list.reduce((n, x) => n + dates.reduce((m, d) => m + minutesOn(x, d), 0), 0);
-/** The fourteen Tokyo dates the snapshot holds: last ISO week and this one, Monday first. */
+/** The fourteen Tokyo dates the snapshot holds: last week and this one, Sunday first. */
 export function rangeDates(s: Snapshot): string[] {
-  const mon = addDays(s.date, 1 - weekdayOfDate(s.date) - 7);
-  return Array.from({ length: 14 }, (_, i) => addDays(mon, i));
+  const sun = addDays(weekStartOf(s.date), -7);
+  return Array.from({ length: 14 }, (_, i) => addDays(sun, i));
 }
-/** Unlinked sessions of the snapshot's two weeks (so a Monday still sees last week's leftovers), minus
+/** Unlinked sessions of the snapshot's two weeks (so a Sunday still sees last week's leftovers), minus
  *  the ones still running (harvest may yet auto-link a session in progress, and the board must not turn
  *  red over what the user is doing right now). 依据 counts these — a fact line, today's included. */
 export function weekUnlinked(s: Snapshot): SnapSession[] {

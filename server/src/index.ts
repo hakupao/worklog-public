@@ -10,6 +10,7 @@ import { reportDownloads } from "./routes/report-downloads";
 import { notes } from "./routes/notes";
 import { dashboard } from "./routes/dashboard";
 import { reports } from "./routes/reports";
+import { diag } from "./routes/diag";
 import { dayPlanItems, dayPlans } from "./routes/day-plans";
 import { planItems } from "./routes/plan-items";
 import { reviews } from "./routes/reviews";
@@ -18,10 +19,14 @@ import { stats } from "./routes/stats";
 import { tasks } from "./routes/tasks";
 import { weeks } from "./routes/weeks";
 import { scheduled } from "./cron";
+import { diagMiddleware, diagOnError } from "./diag/middleware";
 
 const app = new Hono<AppEnv>();
 
+app.onError(diagOnError);
 app.get("/api/health", (c) => c.json({ ok: true }));
+// Before auth, so that a failure inside auth is recorded too.
+app.use("/api/*", diagMiddleware);
 app.use("/api/*", auth);
 
 app.route("/api/tasks", tasks);
@@ -42,6 +47,7 @@ app.route("/api/report-downloads", reportDownloads);
 // Before meta: meta owns GET /api/stats itself; this one only defines /api/stats/sessions.
 app.route("/api/stats", stats);
 app.route("/api/i18n", i18n);
+app.route("/api/diag", diag);
 app.route("/api", meta);
 
 app.notFound((c) => c.json({ error: "not found" }, 404));

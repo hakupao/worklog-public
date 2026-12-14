@@ -182,7 +182,7 @@ function Hints({ hints: all, cost }: { hints: Hint[]; cost: boolean }) {
   const { lang } = useV2();
   const hints = all.filter((h): h is Hint => typeof h === "object" && h !== null && typeof h.id === "string" && typeof h.text === "string" && (cost || h.id !== "costly-session"));
   return (
-    <section className="st-hints" aria-label={t(lang, "st.hints")}>
+    <section className="st-hints" data-lang-fade aria-label={t(lang, "st.hints")}>
       <div className="st-sh">
         <Led ui size={12} tier={2} fit color={C.WARM} text={t(lang, "st.hints")} />
         <span className="grow" />

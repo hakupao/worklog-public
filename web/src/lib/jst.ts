@@ -3,8 +3,10 @@
 // time zone (browser locale, CI runner, ...). Never use Date's local-time getters
 // (getDay/getDate/getMonth/getFullYear/getHours/getMinutes) or an unzoned formatter here.
 //
-// The ISO-week algorithm mirrors server/src/jst.ts (`weekRange`): Jan 4th is always in week 1,
-// and a week belongs to the year of its Thursday.
+// Weeks run Sunday→Saturday: the week of a day is the ISO week of the day after it (weekOf(d) = isoWeek(d+1)),
+// so key K spans Sunday isoMonday(K)-1 .. Saturday isoMonday(K)+5. The ISO algorithm underneath (private
+// `weekLabelOfDay` / `mondayOfWeek`) mirrors server/src/jst.ts (`weekRange`): Jan 4th is always in week 1,
+// and a week belongs to the year of its Thursday. The report* helpers at the bottom keep plain ISO math.
 
 const DAY = 86_400_000;
 const JST_OFFSET = 9 * 3_600_000;
@@ -58,26 +60,33 @@ export function isValidWeek(week: string): boolean {
   return weekLabelOfDay(mondayOfWeek(week)) === week;
 }
 
+/** Sunday of a Sunday→Saturday week, as a UTC-midnight timestamp: the day before the key's ISO Monday. */
+const sundayOfWeek = (week: string): number => mondayOfWeek(week) - DAY;
+
+/** Sunday→Saturday week label of a calendar day (UTC-midnight timestamp): the ISO week of the next day. */
+const weekLabelOfSundayDay = (dayMs: number): string => weekLabelOfDay(dayMs + DAY);
+
 export function currentWeek(now: Date = new Date()): string {
-  return weekLabelOfDay(jstDayStart(now.getTime()));
+  return weekLabelOfSundayDay(jstDayStart(now.getTime()));
 }
 
 export function shiftWeek(week: string, delta: number): string {
   if (!isValidWeek(week)) throw new Error(`invalid week: ${week}`);
+  // ISO Mondays 7 days apart name consecutive weeks under either rule, so the shift stays ISO.
   return weekLabelOfDay(mondayOfWeek(week) + delta * 7 * DAY);
 }
 
-/** The seven Tokyo calendar days ("YYYY-MM-DD") of an ISO week, Monday first. Throws on a bad week, like shiftWeek. */
+/** The seven Tokyo calendar days ("YYYY-MM-DD") of a week, Sunday first. Throws on a bad week, like shiftWeek. */
 export function weekDates(week: string): string[] {
   if (!isValidWeek(week)) throw new Error(`invalid week: ${week}`);
-  const monday = mondayOfWeek(week);
-  return Array.from({ length: 7 }, (_, i) => isoDay(monday + i * DAY));
+  const sunday = sundayOfWeek(week);
+  return Array.from({ length: 7 }, (_, i) => isoDay(sunday + i * DAY));
 }
 
 export function weekLabel(week: string): string {
   if (!isValidWeek(week)) throw new Error(`invalid week: ${week}`);
-  const monday = mondayOfWeek(week);
-  return `${week} (${monthDay(monday)}〜${monthDay(monday + 6 * DAY)})`;
+  const sunday = sundayOfWeek(week);
+  return `${week} (${monthDay(sunday)}〜${monthDay(sunday + 6 * DAY)})`;
 }
 
 export function dayLabel(date: string): string {
@@ -100,14 +109,22 @@ export function todayJst(now: Date = new Date()): string {
   return isoDay(jstDayStart(now.getTime()));
 }
 
-/** ISO-8601 week label ("YYYY-Wnn") of a plain "YYYY-MM-DD" calendar-day string — no time-zone
+/** Week label ("YYYY-Wnn", Sunday→Saturday) of a plain "YYYY-MM-DD" calendar-day string — no time-zone
  *  conversion, since the string already denotes a Tokyo calendar day (e.g. a note's `date` field,
- *  entered via `<input type="date">` and sent to the API as-is). Task 8 uses this to tell whether
+ *  entered via a DateField and sent to the API as-is). Task 8 uses this to tell whether
  *  a newly created note landed inside the week currently on screen. */
 export function weekOfDate(date: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) throw new Error(`invalid date: ${date}`);
-  return weekLabelOfDay(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return weekLabelOfSundayDay(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+}
+
+/** The Sunday ("YYYY-MM-DD") opening the week that contains `date` ("YYYY-MM-DD"). */
+export function weekStartOf(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) throw new Error(`invalid date: ${date}`);
+  const dayMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isoDay(dayMs - new Date(dayMs).getUTCDay() * DAY);
 }
 
 /** The Tokyo calendar date ("YYYY-MM-DD") containing the instant `iso` denotes — matches the
@@ -121,7 +138,7 @@ export function jstDateOf(iso: string): string {
 // ---- the 週報's own week (server/src/report/week.ts) ------------------------------------------------
 // A report day runs from 05:00 JST; a report week from Saturday 05:00 to the next Saturday 05:00, keyed by
 // the ISO week of its Friday (W40 = Sat 9/26 → Fri 10/2). Only report code uses these; the timeline /
-// stats / plans keep the ISO weeks above.
+// stats / plans use the Sunday→Saturday weeks above, so a report week spans two of them (Sat's and Fri's).
 
 const DAY5 = 5 * 3_600_000;
 

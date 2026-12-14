@@ -4,7 +4,7 @@ import { toast } from "../src/components/Toast";
 import { PlanPage } from "../src/pages/PlanPage";
 import { J } from "../src/predict/fixtures";
 import { applyWorld } from "../src/world/store";
-import { V2TestProvider } from "./helpers";
+import { listLabels, pickOption, V2TestProvider } from "./helpers";
 import { plServer } from "./pl-serve";
 
 const ink = (el: Element) => [...el.querySelectorAll(".ink")].map((e) => e.textContent).join("|");
@@ -35,6 +35,16 @@ describe("PlanPage — 今日安排 (#/v2/plan[/<date>])", () => {
     expect(row(container, "D1").querySelector(".lamp.live")).not.toBeNull();
     expect(row(container, "D3").querySelector(".lamp.amber")).not.toBeNull();
     expect(row(container, "D2").querySelector(".lamp.dim")).not.toBeNull();
+  });
+
+  it("on Sunday 10/25 the strip and the 对账 week are both W44 (Sun→Sat)", async () => {
+    vi.setSystemTime(new Date(J("2026-10-25 10:00")));
+    plServer();
+    const { container } = page("#/v2/plan");
+    await waitFor(() => expect(ink(container.querySelector(".pl-day .sec")!)).toContain("10/25"));
+    await waitFor(() => expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).startsWith("/api/weeks/"))).toBe(true));
+    const weeks = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/weeks/"));
+    expect(weeks.every((u) => u.startsWith("/api/weeks/2026-W44/"))).toBe(true);
   });
 
   it("‹ › move a day (a history entry) and close any drawer; 回到今天 comes back to plain #/v2/plan", async () => {
@@ -152,12 +162,12 @@ describe("PlanPage — 今日安排 (#/v2/plan[/<date>])", () => {
     await waitFor(() => expect(rows(container)).toHaveLength(3));
     fireEvent.click(screen.getByRole("button", { name: "＋ 临时加一条" }));
     const box = screen.getByRole("textbox", { name: /临时加一条/ }) as HTMLInputElement;
-    const sel = screen.getByRole("combobox", { name: "从计划添加…" }) as HTMLSelectElement;
-    await waitFor(() => expect(sel.options.length).toBeGreaterThan(1));
+    const sel = screen.getByRole("combobox", { name: "从计划添加…" });
+    await waitFor(() => expect(sel).not.toBeDisabled());
     fireEvent.change(box, { target: { value: "A" } });
     fireEvent.keyDown(box, { key: "Enter" });
     fireEvent.change(box, { target: { value: "B 还在打" } });       // typed while A is in flight
-    fireEvent.change(sel, { target: { value: "P5" } });
+    pickOption(sel, "远期 · Go 采集器");
     await waitFor(() => expect(rows(container)).toHaveLength(5));
     expect(s.calls.map((c) => c.body)).toEqual([{ text: "A" }, { plan_item_id: "P5" }]);
     expect(box.value).toBe("B 还在打");
@@ -178,10 +188,11 @@ describe("PlanPage — 今日安排 (#/v2/plan[/<date>])", () => {
     const s = plServer();
     const { container } = page("#/v2/plan");
     await waitFor(() => expect(rows(container)).toHaveLength(3));
-    const sel = screen.getByRole("combobox", { name: "从计划添加…" }) as HTMLSelectElement;
-    await waitFor(() => expect(sel.options.length).toBeGreaterThan(1));
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["从计划添加…", "每日 · BEACON 每天推进一点", "每日 · 过期的每日", "本周 · LEDGER 验证", "远期 · Go 采集器"]);
-    fireEvent.change(sel, { target: { value: "P5" } });
+    const sel = screen.getByRole("combobox", { name: "从计划添加…" }) as HTMLInputElement;
+    await waitFor(() => expect(sel).not.toBeDisabled());
+    expect(sel.placeholder).toBe("从计划添加…");
+    expect(listLabels(sel)).toEqual(["每日 · BEACON 每天推进一点", "每日 · 过期的每日", "本周 · LEDGER 验证", "远期 · Go 采集器"]);
+    pickOption(sel, "远期 · Go 采集器");
     await waitFor(() => expect(rows(container)).toHaveLength(4));
     expect(s.calls[0].body).toEqual({ plan_item_id: "P5" });
   });

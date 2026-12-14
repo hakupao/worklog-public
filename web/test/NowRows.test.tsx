@@ -65,7 +65,7 @@ describe("NextRows", () => {
     const { container } = render(<V2TestProvider><TipHost><NextRows pred={at("morning").pred} /></TipHost></V2TestProvider>);
     const row = container.querySelector<HTMLElement>('.row.next[data-rule="task.waiting"]')!;
     fireEvent.pointerMove(row, { clientX: 50, clientY: 50 });
-    const tip = document.body.querySelector(".tip")!;
+    const tip = document.body.querySelector(".ov-tip-host")!;
     expect(tip.classList.contains("on")).toBe(true);
     expect(tip.textContent).toContain("最近一个会话（10/1）的摘要里有「確認待ち」");
     expect(tip.textContent).toContain("规则 task.waiting");
@@ -77,9 +77,9 @@ describe("NextRows", () => {
     const row = container.querySelector<HTMLElement>('.row.next[data-rule="unlinked.stale"]')!;
     expect(row.querySelector(".v2-sr")!.textContent).toBe("会话结束 43 分钟了，仍未关联");   // S5 ended 13:37, board at 14:20
     fireEvent.focus(row.querySelector("a.key")!);
-    expect(document.body.querySelector(".tip")!.textContent).toContain("规则 unlinked.stale");
+    expect(document.body.querySelector(".ov-tip-host")!.textContent).toContain("规则 unlinked.stale");
     fireEvent.blur(row.querySelector("a.key")!);
-    expect(document.body.querySelector(".tip")!.classList.contains("on")).toBe(false);
+    expect(document.body.querySelector(".ov-tip-host")!.classList.contains("on")).toBe(false);
   });
   it("the code slot keeps tier 1 when a target's task flips null ↔ set; no task reads as a dim placeholder (no Board rebuild)", async () => {
     const { pred } = at("morning");
@@ -129,7 +129,7 @@ describe("PlanRows", () => {
     const { container } = render(<V2TestProvider><TipHost><PlanRows snap={snap} /></TipHost></V2TestProvider>);
     await waitFor(() => expect(ink(container)).toContain("|AI：Step 3 完了"));
     fireEvent.pointerMove(container.querySelector(".row.prow[data-status]")!, { clientX: 40, clientY: 40 });
-    const tip = document.body.querySelector(".tip")!;
+    const tip = document.body.querySelector(".ov-tip-host")!;
     expect(tip.textContent).toContain("worklog 改修");
     expect(tip.textContent).toContain("完成 · 今天 2:30");
     expect(tip.textContent).toContain("残りはレビュー");

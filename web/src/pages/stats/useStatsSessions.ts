@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys, useTasks } from "../../api/queries";
 import type { StatsSessions, Task } from "../../api/types";
 import { REFRESH_MS } from "../now/useNowData";
@@ -26,6 +27,6 @@ export function useStatsSessions(from: string, to: string): StatsSessionsData {
   const q = useQuery({ queryKey: keys.statsSessions(from, to), queryFn: () => api.statsSessions(from, to), placeholderData: keepPreviousData, refetchInterval: REFRESH_MS });
   const tasks = useTasks();
   const { refetch: refetchQ } = q;
-  const refetch = useCallback(() => { void refetchQ(); }, [refetchQ]);
+  const refetch = useCallback(() => ownRefetch(() => { void refetchQ(); }), [refetchQ]);
   return { data: q.data, error: q.error ?? null, stale: q.isPlaceholderData, tasks: Array.isArray(tasks.data) ? tasks.data : undefined, tasksIn: !tasks.isPending, refetch };
 }

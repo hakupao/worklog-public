@@ -19,6 +19,7 @@ import type { ViewProps } from "../Views";
 import { derivePlans, drawPlansOmote, drawPlansUra, plansAt, plansHeight, type Plans as Pl, type PlansGeom } from "../viz/plans";
 import { tv, type VStrKey } from "../viz/strings";
 import { dayLabel, TipBadge, useViewHover } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 const st = (lang: Lang, v: StatsPlan["ai_status"]) => tv(lang, `pl.st.${v ?? "null"}` as VStrKey);
 
@@ -58,7 +59,7 @@ function PlansCanvas({ pl, onFit }: { pl: Pl; onFit: (g: PlansGeom) => void }) {
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawPlansOmote(x, pl, hover, { w, h }, bodyFont, sil) : drawPlansUra(x, pl, hover, { w, h, offX, offY }, glyphOf(lang), undefined, sil);
     onFit(geom.current);
-  }, [pl, hover, world, lang, tick, sil], cv);
+  }, [pl, hover, world, lang, tick, sil], cv, { dataDeps: [pl] });
   useEffect(() => { setTip(null); }, [pl, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, at = g ? plansAt(g, e.clientX - r.left, e.clientY - r.top) : null;
@@ -73,7 +74,7 @@ function PlansCanvas({ pl, onFit }: { pl: Pl; onFit: (g: PlansGeom) => void }) {
             <TipBadge id={row.task} />
             <span>{tasks.get(row.task)?.title ?? row.task}</span>
           </div>
-          <div className="m">{tv(lang, "pl.day", { d: dayLabel(lang, pl.dates[at.c]), h: hours(cell.wall) })}</div>
+          <TipK>{tv(lang, "pl.day", { d: dayLabel(lang, pl.dates[at.c]), h: hours(cell.wall) })}</TipK>
           {cell.items.length ? cell.items.map((it, i) => (
             <div key={i} className="s">
               <span>{it.text}</span>{" · "}{tv(lang, "pl.item", { a: st(lang, it.ai_status), m: st(lang, it.manual_status) })}

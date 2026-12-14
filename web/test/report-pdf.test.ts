@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { resetClientDiag } from "../src/diag/report";
 import { downloadPdf } from "../src/pages/report/pdf";
 
 const deps = (res: Response | (() => Response)) => ({
@@ -32,5 +33,26 @@ describe("downloadPdf", () => {
     const offline = { ...deps(new Response()), fetch: vi.fn(async () => { throw new TypeError("offline"); }) as unknown as typeof fetch };
     expect(await downloadPdf("2026-W40", "ja", offline)).toEqual({ ok: false, busy: null });
     expect(busy.save).not.toHaveBeenCalled();
+  });
+
+  it("a 5xx hands back its number, from the JSON or the header; busy keeps it too", async () => {
+    const body = deps(new Response(JSON.stringify({ error: "pdf failed", diag_id: "E7K2A" }), { status: 502 }));
+    expect(await downloadPdf("2026-W40", "ja", body)).toEqual({ ok: false, busy: null, diagId: "E7K2A" });
+    const header = deps(new Response("<h1>bad</h1>", { status: 500, headers: { "X-Diag-Id": "H3ADR" } }));
+    expect(await downloadPdf("2026-W40", "ja", header)).toEqual({ ok: false, busy: null, diagId: "H3ADR" });
+    const busy = deps(new Response(JSON.stringify({ diag_id: "BUSY1" }), { status: 503, headers: { "Retry-After": "20" } }));
+    expect(await downloadPdf("2026-W40", "ja", busy)).toEqual({ ok: false, busy: 20, diagId: "BUSY1" });
+  });
+
+  it("a failure that is not a server 5xx has no number; a network failure is reported", async () => {
+    const notFound = deps(new Response(JSON.stringify({ diag_id: "NOPE1" }), { status: 404, headers: { "X-Diag-Id": "NOPE1" } }));
+    expect((await downloadPdf("2026-W40", "ja", notFound) as { diagId?: string }).diagId).toBeUndefined();
+    resetClientDiag();
+    const report = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", report);
+    const offline = { ...deps(new Response()), fetch: vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch };
+    expect(await downloadPdf("2026-W40", "ja", offline)).toEqual({ ok: false, busy: null });
+    expect(JSON.parse(String((report.mock.calls[0] as unknown as [string, RequestInit])[1].body)).message).toBe("pdf: Failed to fetch");
+    vi.unstubAllGlobals();
   });
 });

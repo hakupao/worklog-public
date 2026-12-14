@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { makeCalendar } from "../../cal/calendar";
 import { api } from "../../api/client";
+import { ownRefetch } from "../../api/dataChange";
 import { keys } from "../../api/queries";
 import type { Session, Task } from "../../api/types";
 import { useV2 } from "../../ui/context";
@@ -34,9 +35,9 @@ export function useTimelineData(week: string, includeHidden: boolean): TimelineD
     : null), [tl.data, tasks.data, machines.data, now, prefs.predict.runningMin, prefs.cal]);
   return {
     layout, tasks: byId, unlinked: un.data ?? null,
-    unlinkedError: un.data === undefined ? un.error ?? null : null, refetchUnlinked: () => { void un.refetch(); },
+    unlinkedError: un.data === undefined ? un.error ?? null : null, refetchUnlinked: () => ownRefetch(() => { void un.refetch(); }),
     error: [tl, tasks, machines].find((q) => q.error)?.error ?? null,
     fetching: tl.isFetching && tl.isPlaceholderData,
-    refetch: () => { void tl.refetch(); void tasks.refetch(); void machines.refetch(); },
+    refetch: () => ownRefetch(() => { void tl.refetch(); void tasks.refetch(); void machines.refetch(); }),
   };
 }

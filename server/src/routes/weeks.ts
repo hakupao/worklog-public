@@ -3,7 +3,7 @@ import { withEffective } from "../effective";
 import type { AppEnv } from "../env";
 import { langOf } from "../i18n/langs";
 import { localize, localizeSessions } from "../i18n/store";
-import { weekRange } from "../jst";
+import { weekDays } from "../jst";
 import { dayTotal, wallSplit } from "../report/wall";
 import { splitMinutes } from "../split";
 
@@ -16,7 +16,7 @@ type SessionRow = Record<string, unknown> & {
 type NoteRow = Record<string, unknown> & { ts: string; minutes: number | null };
 
 weeks.get("/:week/timeline", async (c) => {
-  const range = weekRange(c.req.param("week"));
+  const range = weekDays(c.req.param("week"));
   if (!range) return c.json({ error: "invalid week" }, 400);
   const includeHidden = c.req.query("include_hidden") === "1";
   const db = c.env.DB;

@@ -1,8 +1,9 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposeOut } from "../src/api/types";
 import { fitWhenReady } from "../src/pages/report/compose/ComposePage";
 import { GENERATING_RETRY_MS, TRANSLATING_POLL_MS } from "../src/pages/report/compose/useCompose";
+import { activeIntent, swapIntent } from "../src/motion/intent";
 import { ReportPage } from "../src/pages/ReportPage";
 import { V2TestProvider } from "./helpers";
 import { json } from "./rp-serve";
@@ -48,6 +49,15 @@ describe("ComposePage", () => {
   beforeEach(() => { calls = []; vi.useFakeTimers({ shouldAdvanceTime: true }); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); window.location.hash = ""; });
 
+  it("the swap that brought it in (◀ ▶, → 编排页) ends once the preview lands, not at its cap (settle cannot see compose)", async () => {
+    serve(base());
+    const it0 = swapIntent(1);                                          // the default 3000ms cap: only the composer can end it early
+    const { container } = page();
+    await loaded(container);
+    expect(activeIntent()).toBe(it0);
+    await waitFor(() => expect(container.querySelector<HTMLIFrameElement>("iframe.cmp-pv")?.getAttribute("srcdoc")).toContain("PREVIEW"));
+    await waitFor(() => expect(activeIntent()).toBeNull(), { timeout: 500 });
+  });
   it("lists the worked 案件 and moves a row to その他 at once, saving with updated_at null first", async () => {
     serve(base());
     const { container } = page();
@@ -125,6 +135,22 @@ describe("ComposePage", () => {
     expect(btn.disabled).toBe(false);
   });
 
+  it("a generate 5xx shows the server's number after the message", async () => {
+    serve(base(), { generate: () => json({ error: "generate failed", reason: "order:ja", diag_id: "E7K2A" }, 502) });
+    const { container } = page();
+    await loaded(container);
+    fireEvent.click(container.querySelector<HTMLButtonElement>("button.cmp-gen")!);
+    await waitFor(() => expect(container.textContent).toMatch(/order:ja · E7K2A/));
+  });
+
+  it("a hidden-leak 500 keeps its own text and gets the number too", async () => {
+    serve(base(), { generate: () => json({ error: "hidden leak", diag_id: "L3AK1" }, 500) });
+    const { container } = page();
+    await loaded(container);
+    fireEvent.click(container.querySelector<HTMLButtonElement>("button.cmp-gen")!);
+    await waitFor(() => expect(container.querySelector(".cmp-status.warn")?.textContent).toMatch(/ · L3AK1$/));
+  });
+
   it("nothing left to write about (422) says so in the UI language", async () => {
     serve(base(), { generate: () => json({ error: "nothing to generate" }, 422) });
     const { container } = page();
@@ -180,7 +206,7 @@ describe("ComposePage", () => {
     const { container } = page();
     await waitFor(() => expect(container.textContent).toContain("选择已变更，文字未更新"));
     fireEvent.click(container.querySelector("button.cmp-pdf")!);
-    expect(container.textContent).toContain("被隐藏的案件可能还在文字里");
+    expect(document.querySelector(".cmp-ask")!.textContent).toContain("被隐藏的案件可能还在文字里");
     expect(calls.some((c) => c.u.includes("/pdf?lang="))).toBe(false);
   });
 
@@ -189,9 +215,22 @@ describe("ComposePage", () => {
     const { container } = page();
     await loaded(container);
     fireEvent.click(container.querySelector("button.cmp-pdf")!);
-    fireEvent.click(container.querySelector(".cmp-ask button.key.pri")!);
-    expect(container.textContent).toContain("重新生成会覆盖手改");
+    fireEvent.click(document.querySelector(".cmp-ask .ov-btn.p")!);
+    expect(document.querySelector(".cmp-ask")!.textContent).toContain("重新生成会覆盖手改");
     expect(calls.some((c) => c.u.includes("/generate"))).toBe(false);
+  });
+
+  it("the ask is a B window: focus on its first cell; Esc cancels (no generate, no download)", async () => {
+    serve(base({ text: { summary: ["■ x"], days: {} }, edited: true, generated_at: "2026-10-09T01:00:00Z", stale: { selection: true, inputs: false }, inherited: false, updated_at: "t" }));
+    const { container } = page();
+    await loaded(container);
+    fireEvent.click(container.querySelector("button.cmp-pdf")!);
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.classList.contains("ov-win")).toBe(true);
+    expect(document.activeElement).toBe(ask.querySelector(".ov-bar .ov-btn"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector(".cmp-ask")).toBeNull());
+    expect(calls.some((c) => c.u.includes("/generate") || c.u.includes("/pdf?lang="))).toBe(false);
   });
 
   it("a view that says another request is generating shows 正在生成… and a locked button", async () => {
@@ -222,8 +261,18 @@ describe("ComposePage", () => {
     const { container } = page();
     await loaded(container);
     fireEvent.click(container.querySelector<HTMLButtonElement>("button.cmp-gen")!);
-    expect(container.textContent).toContain("重新生成会覆盖手改");
+    expect(document.querySelector(".cmp-ask")!.textContent).toContain("重新生成会覆盖手改");
     expect(calls.some((c) => c.u.includes("/generate"))).toBe(false);
+  });
+
+  it("the overwrite ask starts on 取消, never on the destructive 生成; it is described by its sentence", async () => {
+    serve(base({ text: { summary: ["■ x"], days: {} }, edited: true, generated_at: "2026-10-09T01:00:00Z", inherited: false, updated_at: "t" }));
+    const { container } = page();
+    await loaded(container);
+    fireEvent.click(container.querySelector<HTMLButtonElement>("button.cmp-gen")!);
+    const ask = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "取消" })));
+    expect(document.getElementById(ask.getAttribute("aria-describedby")!)!.textContent).toContain("重新生成会覆盖手改");
   });
 
   it("a failed retranslation says 翻译未完成", async () => {

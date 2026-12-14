@@ -78,6 +78,8 @@ export const PrefsIn = z.object({
   // The desktop dock: sinks below the bottom edge until the pointer or keyboard focus reaches it, or stays up.
   dock: z.enum(["auto", "pin"]).default(D.dock as "auto"),
   speed: z.union([z.literal(0.25), z.literal(0.5), z.literal(1), z.literal(1.5)]).default(D.speed as 1),
+  // 动效开关 (motion design §10): "off" = every switch completes at once, like the system's reduce-motion.
+  anim: z.enum(["on", "off"]).default(D.anim as "on"),
   omote: z.object({
     font: z.enum(["plex", "inter", "geist"]).default(D.omote.font as "plex"),
     // Module ids are "<page>.<module>" (e.g. now.cost); see web/src/world/modules.ts.

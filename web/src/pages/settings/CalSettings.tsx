@@ -24,7 +24,7 @@ export function CalSettings() {
   const put = (f: (c: CalCfg) => CalCfg) => setPrefs((p) => ({ ...p, cal: f(p.cal) }));
   return (
     <>
-      <h2 className="grp-h">{L("settings.group.cal")}</h2>
+      <h2 className="grp-h" data-lang-fade>{L("settings.group.cal")}</h2>
       <Item name={L("settings.cal.payday.name")} desc={L("settings.cal.payday.desc")}>
         <Payday label={L("settings.cal.payday.label")} value={cal.payday} onCommit={(payday) => put((c) => ({ ...c, payday }))} />
       </Item>

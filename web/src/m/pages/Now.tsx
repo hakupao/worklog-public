@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { useDashboard, useMachineRuns, useTimeline } from "../../api/queries";
 import type { MachineRuns, Session } from "../../api/types";
 import { currentWeek, todayJst } from "../../lib/jst";
-import { fmtHm } from "../../i18n/format";
+import { compactCount } from "../../lib/format";
+import { fmtHm, fmtMoney } from "../../i18n/format";
 import { t } from "../../i18n/t";
 import { useNowData } from "../../pages/now/useNowData";
 import { buildSnapshot } from "../../predict/snapshot";
@@ -19,6 +20,7 @@ import { PlanRow } from "./PlanRow";
 import { usePlanActions } from "./planActions";
 import { SessionSheet } from "./SessionSheet";
 import { rangeDates, topTasks } from "./statsRange";
+import { costText, dailyOf, hasUsage, overviewCost, sessionUsage } from "./usage";
 
 /** A run row's last run as epoch ms, or null when the row is missing, malformed, or never ran (old collector). */
 function runAt(r: MachineRuns | undefined): number | null {
@@ -40,7 +42,7 @@ export function Now(_: { route: MRoute }) {
   const dash = useDashboard(wk.from, wk.to);
   // the date of the plan actually shown: just after 0:00 it is still yesterday's (kept while today's loads)
   const act = usePlanActions(snap?.dayPlan?.date ?? todayJst());
-  if (error && !snap) return <ErrorState onRetry={() => void qc.refetchQueries({ type: "active" })} />;
+  if (error && !snap) return <ErrorState error={error} onRetry={() => void qc.refetchQueries({ type: "active" })} />;
   if (!input || !snap) return <Loading rows={6} />;
 
   const today = snap.date;
@@ -60,6 +62,12 @@ export function Now(_: { route: MRoute }) {
   const idOf = new Map(rows.map((x) => [x.title, x.task_id ?? null]));
   const topMax = Math.max(1, ...top.map((x) => x.minutes));
   const runOf = new Map((Array.isArray(runs.data) ? runs.data : []).filter((r) => !!r && typeof r.name === "string").map((r) => [r.name, r]));
+  // today's tokens / cost and the week's cost, from the same week dashboard (optional too: shape-checked in usage.ts)
+  const wkDash = dash.data && !dash.isPlaceholderData ? dash.data : undefined;
+  const daily = wkDash ? dailyOf(wkDash) : null;
+  const todayUse = daily ? daily.get(today) : undefined;
+  const weekCost = wkDash ? overviewCost(wkDash) : null;
+  const runCost = (id: string) => { const s = byId.get(id), u = s ? sessionUsage(s) : null; return u && u.cost !== null ? `${fmtMoney(u.cost, lang)}${u.partial ? "+" : ""}` : null; };
   const lastSync = Math.max(0, ...snap.machines.map((m) => Math.max(runAt(runOf.get(m.name)) ?? 0, m.lastSeen ?? 0)));
 
   return (
@@ -71,20 +79,24 @@ export function Now(_: { route: MRoute }) {
           <div><span className="m-lab">{t(lang, "m.now.wall")}</span><DotNum text={hmClock(day ? day.wall_minutes ?? day.minutes : 0)} /></div>
           <div><span className="m-lab">{t(lang, "m.now.sum")}</span><DotNum text={hmClock(day?.minutes ?? 0)} /></div>
         </div>
-        <div className="m-spark"><DotSpark values={weekDays} /><span>{splitAt(lang, "m.now.week")}<span className="m-sn">{hours1(weekTotal)}{t(lang, "m.unit.h")}</span></span></div>
+        {daily && <div className="m-mid">
+          <div><span className="m-lab">{t(lang, "m.now.tokens")}</span><span className="m-v">{hasUsage(todayUse) ? compactCount(todayUse.tokens) : "--"}</span></div>
+          <div><span className="m-lab">{t(lang, "m.now.cost")}</span><span className="m-v">{hasUsage(todayUse) ? costText({ usd: todayUse.cost, partial: todayUse.partial }, lang) : "--"}</span></div>
+        </div>}
+        <div className="m-spark"><DotSpark values={weekDays} /><span>{splitAt(lang, "m.now.week")}<span className="m-sn">{hours1(weekTotal)}{t(lang, "m.unit.h")}{weekCost && ` · ${costText(weekCost, lang)}`}</span></span></div>
       </section>
 
       <h2 className="m-cap"><span>{t(lang, "m.now.running")}</span><span className="m-sn">{snap.running.length}</span></h2>
       <section className="m-grp">
         {snap.running.length === 0 && <p className="m-row m-note">{t(lang, "m.now.noneRunning")}</p>}
-        {snap.running.map(({ session: x }) => (
+        {snap.running.map(({ session: x }) => { const rc = runCost(x.id); return (
           <button key={x.id} type="button" className="m-row" onClick={() => { const s = byId.get(x.id); if (s) setOpen(s); }}>
             <Spinner />
             {x.taskId && <TaskBadge id={x.taskId} height={BADGE_H.mRow} />}
             <span className="m-col"><span className="m-t1">{titleOf(x.taskId)}</span><span className="m-t2">{x.summary}</span></span>
-            <span className="m-side">{t(lang, "m.min", { n: Math.round(x.minutes) })}<br />{machineLabel(x.machine)}</span>
+            <span className="m-side">{t(lang, "m.min", { n: Math.round(x.minutes) })}<br />{machineLabel(x.machine)}{rc && <><br />{rc}</>}</span>
           </button>
-        ))}
+        ); })}
       </section>
 
       <h2 className="m-cap"><span>{t(lang, "m.now.plan")} · <span className="m-sn">{done}/{items.length}</span></span><a href={mHref("plan")}>{t(lang, "m.now.planAll")}</a></h2>

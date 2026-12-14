@@ -1,5 +1,6 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { buildGuardedUpdate, conflictOrNotFound, isUniqueViolation } from "../concurrency";
+import { noteDiagError } from "../diag/middleware";
 import type { AppEnv } from "../env";
 import { langOf } from "../i18n/langs";
 import { dropUnchanged, localize } from "../i18n/store";
@@ -7,6 +8,11 @@ import { translateSoon } from "../i18n/sweep";
 import { jstNow } from "../jst";
 import { unknownTask } from "../refs";
 import { NoteCreate, NoteIn, NotePatch, invalid } from "../schemas";
+
+const noIdLeft = (c: Context<AppEnv>) => {
+  noteDiagError(c, "could not allocate id");
+  return c.json({ error: "could not allocate id" }, 500);
+};
 
 export const notes = new Hono<AppEnv>();
 
@@ -55,10 +61,10 @@ notes.post("/", async (c) => {
       return c.json(await localizeNote(db, langOf(c), row), 201);
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
-      if (attempt === 5) return c.json({ error: "could not allocate id" }, 500);
+      if (attempt === 5) return noIdLeft(c);
     }
   }
-  return c.json({ error: "could not allocate id" }, 500);
+  return noIdLeft(c);
 });
 
 notes.patch("/:id", async (c) => {

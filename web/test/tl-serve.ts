@@ -45,8 +45,8 @@ export function tlServer(o: { sessions?: Session[]; notes?: Note[]; tasks?: Task
       return new Response(null, { status: 204 });
     }
     if (url.startsWith("/api/machines")) return json([machine("macmini", "2026-10-02 14:12")]);
-    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-28", db.sessions, db.notes, url.includes("include_hidden=1")));
-    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W39", "2026-09-21", []));
+    if (url.startsWith("/api/weeks/2026-W40/timeline")) return json(weekTl("2026-W40", "2026-09-27", db.sessions, db.notes, url.includes("include_hidden=1")));
+    if (url.startsWith("/api/weeks/")) return json(weekTl("2026-W39", "2026-09-20", []));
     if (url.startsWith("/api/tasks")) return json(db.tasks);
     if (url.startsWith("/api/sessions?unlinked=1")) return json(o.unlinked ?? db.sessions.filter((s) => !s.hidden && (!s.task_id || !db.tasks.some((t) => t.id === s.task_id))));
     if (url.startsWith("/api/requesters")) return json([]);

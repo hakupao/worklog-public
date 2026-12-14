@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dashboard, Hint } from "../src/api/types";
 import type { Lang, Prefs } from "../src/prefs/types";
 import { StatsPage } from "../src/pages/StatsPage";
+import { rhythmOf, weekRows } from "../src/pages/stats/sections";
 import { J } from "../src/predict/fixtures";
 import { UNLINKED_HREF } from "../src/predict/rules";
 import { TipHost } from "../src/ui/TipHost";
@@ -146,13 +147,13 @@ describe("StatsPage — 时间花在哪", () => {
     page();
     const box = await region("时间花在哪");
     const w = rows(box, ".st-wk .st-r:not(.head)");
-    expect(w.map((x) => ink(x))).toEqual(["W38|09-14–09-20|2h", "W39|09-21–09-27|4h"]);
+    expect(w.map((x) => ink(x))).toEqual(["W38|09-13–09-19|2h", "W39|09-20–09-26|4h"]);
     expect(w.every((x) => x.getAttribute("data-part") === null)).toBe(true);
     // the same words for screen readers (the tip is visual)
     expect(w[1].querySelector(".v2-sr")!.textContent).toBe("Alpha项目 3h · Beta项目 1h");
     fireEvent.pointerMove(w[1], { clientX: 10, clientY: 10 });
     const tip = screen.getByRole("tooltip");
-    expect(tip.querySelector(".h")!.textContent).toBe("2026-W39 · 09-21–09-27");
+    expect(tip.querySelector(".h")!.textContent).toBe("2026-W39 · 09-20–09-26");
     expect(tip.querySelector(".m")!.textContent).toBe("4h");
     expect(tip.querySelector(".s")!.textContent).toBe("Alpha项目 3h · Beta项目 1h");
     fireEvent.pointerLeave(w[1]);
@@ -178,12 +179,12 @@ describe("StatsPage — 时间花在哪", () => {
     page();
     const box = await region("时间花在哪");
     const w = rows(box, ".st-wk .st-r:not(.head)");
-    expect(w.map((x) => ink(x))).toEqual(["W38|09-16–09-20|1.5h", "W39|09-21–09-24|1h"]);
+    expect(w.map((x) => ink(x))).toEqual(["W38|09-16–09-19|1.5h", "W39|09-20–09-24|1h"]);
     expect(w.map((x) => x.getAttribute("data-part"))).toEqual(["", ""]);
     // 未关联 is the page's word; other project keys are data
     expect(w[0].querySelector(".v2-sr")!.textContent).toBe("未关联 1.5h");
     fireEvent.pointerMove(w[0], { clientX: 10, clientY: 10 });
-    expect(screen.getByRole("tooltip").querySelector(".h")!.textContent).toBe("2026-W38 · 09-16–09-20 · 部分周");
+    expect(screen.getByRole("tooltip").querySelector(".h")!.textContent).toBe("2026-W38 · 09-16–09-19 · 部分周");
     expect(box.textContent).not.toContain("NaN");
   });
 });
@@ -311,5 +312,25 @@ describe("StatsPage — hint links keep their own task", () => {
       ["#/v2/tasks/T20260901-01", "T20260901-01"],
     ]);
     expect(keys[1].getAttribute("title")).toBe("看板开发");
+  });
+});
+
+describe("Sunday-first weeks (weekRows, heatmap rows)", () => {
+  it("a Sun–Sat range and its one weekly row (2026-W44) is a whole week, not 部分周", () => {
+    const d: Dashboard = { ...FULL, range: { from: "2026-10-25", to: "2026-10-31" }, time: { ...FULL.time, weekly: [{ week: "2026-W44", by_project: [{ key: "Alpha项目", minutes: 60 }] }] } };
+    expect(weekRows(d)).toEqual([{ week: "2026-W44", from: "2026-10-25", to: "2026-10-31", partial: false, minutes: 60, projects: [{ key: "Alpha项目", minutes: 60 }] }]);
+  });
+
+  it("the heatmap shows Sunday first: drawn row 0 is the API's row 6 (the API keeps 0 = Monday)", async () => {
+    const heatmap = FULL.rhythm.heatmap.map((row, i) => (i === 6 ? row.map((v, h) => (h === 9 ? 15 : v)) : row));
+    const d: Dashboard = { ...FULL, rhythm: { ...FULL.rhythm, heatmap } };
+    const heat = rhythmOf(d)!.heat!;
+    expect(heat[0]).toEqual(heatmap[6]);
+    expect(heat.slice(1)).toEqual(heatmap.slice(0, 6));
+    stServer({ dash: (from, to): Dashboard => ({ ...d, range: { from, to } }) });
+    page();
+    const box = await region("工作节奏");
+    // the screen-reader list runs in drawn row order: 日 first
+    expect(box.querySelector("canvas.st-heat")!.nextElementSibling!.textContent).toBe("周日 9 时 15 分; 周一 22 时 40 分; 周三 10 时 80 分");
   });
 });

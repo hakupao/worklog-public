@@ -18,7 +18,7 @@ export function TopBar({ page, theme }: { page: MPage; theme: { choice: ThemeCho
       <h1>{title}</h1>
       <button type="button" className="m-bk" aria-label={t(lang, "m.theme.label", { v: t(lang, `m.theme.${theme.choice}` as StrKey) })}
         onClick={() => theme.setChoice(nextChoice(theme.choice))}>{`[${t(lang, `m.theme.short.${theme.choice}` as StrKey)}]`}</button>
-      <button type="button" className="m-bk" aria-label={t(lang, "nav.langGroup")} onClick={() => setLang(next)}>{`[${t(lang, `m.lang.short.${lang}` as StrKey)}]`}</button>
+      <button type="button" className="m-bk" aria-label={t(lang, "nav.langGroup")} onClick={(e) => setLang(next, e.currentTarget)}>{`[${t(lang, `m.lang.short.${lang}` as StrKey)}]`}</button>
       <button type="button" className="m-bk" onClick={toDesktop}>{`[${t(lang, "m.desktop.short")}]`}</button>
     </header>
   );

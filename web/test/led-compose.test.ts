@@ -51,11 +51,11 @@ describe("clipSegs", () => {
 });
 
 describe("motion", () => {
-  it("setMotion copies the prefs' effects and speed", () => {
-    setMotion({ fx: { load: "scan", lang: "flap", data: "none" }, ofx: { load: "fade", lang: "roll", data: "slide" }, speed: 0.5 });
-    expect(motion.fx.load).toBe("scan");
-    expect(motion.ofx.data).toBe("slide");
+  it("setMotion takes only the speed; the effects are fixed (motion §10)", () => {
+    setMotion({ speed: 0.5 });
     expect(motion.speed).toBe(0.5);
+    expect(motion.fx).toEqual({ load: "flicker", lang: "morph", data: "roll" });
+    expect(motion.ofx).toEqual({ load: "rise", lang: "slide", data: "roll" });
   });
   it("reducedMotion is read live and is false without matchMedia", () => {
     expect(reducedMotion()).toBe(false);

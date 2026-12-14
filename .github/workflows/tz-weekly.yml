@@ -1,0 +1,29 @@
+name: TZ weekly
+
+# 完整的时区重跑（含组件渲染）。ci.yml 每次 push 只跑 .ts 逻辑测试，这里补上渲染部分，
+# 单跑一次约 6 分钟，放在每次 push 上太贵。失败时 GitHub 会发邮件给仓库所有者。
+on:
+  schedule:
+    - cron: '0 18 * * 6' # 周日 03:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            server/package-lock.json
+      - run: npm ci --prefix server
+      - run: npm ci --prefix web
+      - run: node scripts/test-tz.mjs
+        working-directory: web

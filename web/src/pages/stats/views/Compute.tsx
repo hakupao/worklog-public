@@ -18,6 +18,7 @@ import { computeAt, computeHeight, deriveCompute, drawComputeOmote, drawComputeU
 import { DAY_MS } from "../viz/day";
 import { pct } from "../viz/fmt";
 import { tv } from "../viz/strings";
+import { TipK } from "../../../ui/Tip";
 
 const md = (date: string, plus: number) => mdOf(new Date(Date.parse(`${date}T00:00:00Z`) + plus * DAY_MS).toISOString().slice(0, 10));
 /** An amount; `*` when some of its sessions are unpriced. */
@@ -96,7 +97,7 @@ function ComputeChart({ c, onUnit }: { c: Cm; onUnit: (u: number) => void }) {
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawComputeOmote(x, c, { w, h }, bodyFont) : drawComputeUra(x, c, { w, h, offX, offY }, glyphOf(lang));
     onUnit(geom.current.unit);
-  }, [c, world, lang, tick]);
+  }, [c, world, lang, tick], undefined, { dataDeps: [c] });
   useEffect(() => { setTip(null); }, [c, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, i = g ? computeAt(g, e.clientX - r.left) : null;
@@ -105,8 +106,8 @@ function ComputeChart({ c, onUnit }: { c: Cm; onUnit: (u: number) => void }) {
     setTip({
       x: e.clientX, y: e.clientY, body: (
         <>
-          <div className="h">{tv(lang, "stream.week", { w: w.label, a: md(w.mon, 0), b: md(w.mon, 6) }) + (w.cut ? tv(lang, "stream.cut") : "")}</div>
-          <div className="m">{tv(lang, "cmp.tip", { k: compactCount(w.tok), c: amt(w.cost, w.partial), r: perH(w.perHour), h: hours(w.union) })}</div>
+          <div className="h">{tv(lang, "stream.week", { w: w.label, a: md(w.start, 0), b: md(w.start, 6) }) + (w.cut ? tv(lang, "stream.cut") : "")}</div>
+          <TipK>{tv(lang, "cmp.tip", { k: compactCount(w.tok), c: amt(w.cost, w.partial), r: perH(w.perHour), h: hours(w.union) })}</TipK>
           <div className="s">{tv(lang, "cmp.kinds", { cr: compactCount(w.kinds.cache_read), cw: compactCount(w.kinds.cache_write), i: compactCount(w.kinds.input), o: compactCount(w.kinds.output) })}</div>
           {w.families.length > 0 && <div className="s">{w.families.map(([f, n]) => `${f} ${compactCount(n)}`).join(" · ")}</div>}
         </>

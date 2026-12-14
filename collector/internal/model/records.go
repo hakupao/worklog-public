@@ -30,7 +30,7 @@ type Session struct {
 	TS              pytime.Instant
 	Machine         string
 	SchemaVersion   int
-	Agent           string // claude-code | codex
+	Agent           string // claude-code | codex | antigravity
 	SessionID       string
 	Cwd             string
 	StartedAt       pytime.Instant

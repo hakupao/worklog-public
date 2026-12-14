@@ -1,7 +1,7 @@
 import { DEFAULT_PREFS } from "./defaults";
 import {
-  DOCK_OPTIONS, FONT_OPTIONS, HM_RE, INK_FX_OPTIONS, LANGS, LED_FX_OPTIONS, MMDD_RE, MODE_IDS, RULE_IDS, SPEED_OPTIONS, WORLD_FX_OPTIONS,
-  type Break, type ModeCfg, type PredictPrefs, type Prefs, type RuleCfg, type RuleParams, type Trigger,
+  ANIM_OPTIONS, DOCK_OPTIONS, FONT_OPTIONS, HM_RE, INK_FX_OPTIONS, LANGS, LED_FX_OPTIONS, MMDD_RE, MODE_IDS, RULE_IDS, SPEED_OPTIONS, WORLD_FX_OPTIONS,
+  type Break, type ModeCfg, type PredictPrefs, type Prefs, type RuleCfg, type RuleParams, type Trigger, type WorldFx,
 } from "./types";
 
 const obj = (x: unknown): Record<string, unknown> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
@@ -81,6 +81,10 @@ function normCal(x: unknown): Prefs["cal"] {
   return { payday: int(o.payday, 1, 31, D.payday), breaks };
 }
 
+/** The retired switches (motion §7): a stored flip / print (the server still accepts them from older bundles) is
+ *  quick scan; anything else unknown is the default. Also applied to the server's copy (usePrefs). */
+export const worldFxOf = (v: unknown): WorldFx => (v === "flip" || v === "print" ? "scan" : pick(v, WORLD_FX_OPTIONS, DEFAULT_PREFS.worldFx));
+
 /** Lenient: whatever came out of localStorage, return a whole valid Prefs, field by field. */
 export function normalizePrefs(x: unknown): Prefs {
   const o = obj(x), fx = obj(o.fx), ofx = obj(o.ofx), om = obj(o.omote), D = DEFAULT_PREFS;
@@ -89,9 +93,10 @@ export function normalizePrefs(x: unknown): Prefs {
     world: pick(o.world, ["ura", "omote"] as const, D.world),
     fx: Object.fromEntries(TRIGGERS.map((k) => [k, pick(fx[k], LED_FX_OPTIONS[k], D.fx[k])])) as Prefs["fx"],
     ofx: Object.fromEntries(TRIGGERS.map((k) => [k, pick(ofx[k], INK_FX_OPTIONS[k], D.ofx[k])])) as Prefs["ofx"],
-    worldFx: pick(o.worldFx, WORLD_FX_OPTIONS, D.worldFx),
+    worldFx: worldFxOf(o.worldFx),
     dock: pick(o.dock, DOCK_OPTIONS, D.dock),
     speed: pick(o.speed, SPEED_OPTIONS, D.speed),
+    anim: pick(o.anim, ANIM_OPTIONS, D.anim),
     omote: {
       font: pick(om.font, FONT_OPTIONS, D.omote.font),
       hide: Array.isArray(om.hide) ? om.hide.filter((h): h is string => typeof h === "string" && /^[a-z]+\.[a-z]+$/.test(h)) : [...D.omote.hide],

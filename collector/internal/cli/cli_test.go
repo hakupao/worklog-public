@@ -17,7 +17,7 @@ import (
 	"github.com/hakupao/worklog/collector/internal/py/pyjson"
 )
 
-var commands = []string{"done", "harvest", "hold", "ls", "new", "note", "plan", "review"}
+var commands = []string{"diag", "done", "harvest", "hold", "ls", "new", "note", "plan", "review"}
 
 // taskRow is test_cli.OPEN_TASK with overrides, as server JSON.
 func taskRow(over map[string]any) map[string]any {
@@ -105,6 +105,18 @@ func TestHelpListsEveryKeptCommand(t *testing.T) {
 		if !contains(out, name) {
 			t.Errorf("--help does not list %s:\n%s", name, out)
 		}
+	}
+}
+
+func TestVersionFlagPrintsTheBuildVersion(t *testing.T) {
+	w := cliWorld(t, "")
+	code, out, errOut := w.run("--version")
+	if code != 0 || out != "wl "+Version+"\n" || errOut != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	_, help, _ := w.run("--help")
+	if !contains(help, "--version") {
+		t.Errorf("--help does not list --version:\n%s", help)
 	}
 }
 

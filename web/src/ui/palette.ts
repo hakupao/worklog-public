@@ -2,6 +2,9 @@ import { LINE_PALETTE } from "./palette-data";
 import { taskBadgeOf } from "./taskBadges";
 
 export const C = { AMBER: "#ffad3a", WARM: "#ffe2b8", DIM: "#9c6f33", GREEN: "#7dff9e", RED: "#ff4a35" } as const;
+/** 里 hue per calendar day kind (cal/calendar.ts DayKind): 祝日 a light red, a break a warm grey, a weekend a cool
+ *  grey-blue — saturated (10/27) so the three read apart from a working day's amber on the dark board. 表's counterparts are the .k-* rules in v2.css (DOM) and OM_KIND in stats/viz/calendar.ts (canvas). */
+export const URA_KIND = { holiday: "#ff5a48", break: "#dcc6a8", weekend: "#6f9dff" } as const;
 /** Glow per luminance tier L0..L3 (spec §4.2); brightness itself is the canvas opacity in v2.css. */
 export const TIER_GLOW = [1, 0.32, 0.15, 0] as const;
 /** Task line colours (prototype hall.js:19-20); the data lives in palette-data.ts so taskBadges.ts can read it without a cycle. */

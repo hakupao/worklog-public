@@ -4,7 +4,7 @@ import { DEFAULT_PREFS } from "../src/prefs/defaults";
 import type { RuleId, RuleParams } from "../src/prefs/types";
 import { dayItem, dayPlan, J, machine, planItem, session, task, taskRef } from "../src/predict/fixtures";
 import { predict } from "../src/predict/predict";
-import { RULES } from "../src/predict/rules";
+import { rangeDates, RULES, weekDates } from "../src/predict/rules";
 import { buildSnapshot, type SnapInput, type Snapshot } from "../src/predict/snapshot";
 
 const T = (s: string) => Date.parse(J(s));
@@ -252,6 +252,18 @@ describe("the plan rules open the v2 计划 page (sub-project 5)", () => {
     expect(run("plan.stale", s).map((h) => h.href)).toEqual(["#/v2/plan?item=P%202"]);
     expect(run("plan.unplaced", s).map((h) => h.href)).toEqual(["#/v2/plan"]);
     expect(run("nextweek.empty", snap("2026-10-02 16:30")).map((h) => h.href)).toEqual(["#/v2/plan"]);
+  });
+});
+
+describe("Sunday-first weeks", () => {
+  it("on Sunday 10/25 the week is 10/25–10/31 and the two weeks in view start 10/18; targets name W44 / W45", () => {
+    const s = snap("2026-10-25 16:30", { sessions: [session("U", "2026-10-18 10:00", "2026-10-18 11:00")] });
+    expect(weekDates(s)).toEqual(["2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]);
+    const r = rangeDates(s);
+    expect([r.length, r[0], r[7], r[13]]).toEqual([14, "2026-10-18", "2026-10-25", "2026-10-31"]);
+    // Sun 10/18 is last week's first day: in view, and the chip says 上周
+    expect(run("week.unlinked", s)).toEqual([expect.objectContaining({ target: "unlinked:2026-W44", when: { kind: "label", key: "lastweek" }, vars: { n: 1, m: 60 } })]);
+    expect(run("nextweek.empty", s)).toEqual([expect.objectContaining({ target: "nextweek:2026-W45" })]);
   });
 });
 

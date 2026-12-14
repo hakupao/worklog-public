@@ -23,9 +23,9 @@ describe("swap in jsdom (no Element.animate)", () => {
   });
   it("same target twice is a no-op", () => {
     const s = span("a");
-    swap(s, "b", "data", "fade");
+    swap(s, "b", "data", "slide");
     s.innerHTML = "tampered";
-    swap(s, "b", "data", "fade");
+    swap(s, "b", "data", "slide");
     expect(s.innerHTML).toBe("tampered");
   });
 });
@@ -65,5 +65,24 @@ describe("swap with Element.animate", () => {
 describe("enter", () => {
   it("does nothing (and does not throw) without Element.animate", () => {
     expect(() => enter([span("x")], "rise")).not.toThrow();
+  });
+  it("rise: the position delay is rankDelay's row order (0 / 24 / 48, never past 180), 10px over 480ms", async () => {
+    const delays: number[] = [], opts: KeyframeAnimationOptions[] = [];
+    (Element.prototype as unknown as { animate: unknown }).animate = vi.fn((k: Keyframe[], o: KeyframeAnimationOptions) => {
+      opts.push(o); delays.push(Number(o.delay)); return { finished: Promise.resolve(), cancel() {} };
+    });
+    try {
+      const cvs = [300, 20, 160].map((top) => {
+        const c = document.createElement("canvas"); document.body.appendChild(c);
+        c.getBoundingClientRect = () => ({ top, left: 0, width: 50, height: 20, bottom: top + 20, right: 50, x: 0, y: top, toJSON() {} }) as DOMRect;
+        return c;
+      });
+      enter(cvs, "rise");
+      await new Promise((r) => requestAnimationFrame(r));
+      expect(delays).toEqual([48, 0, 24]);
+      expect(Math.max(...delays)).toBeLessThanOrEqual(180);
+      expect(opts[0]).toMatchObject({ duration: 480, fill: "backwards" });
+      cvs.forEach((c) => c.remove());
+    } finally { delete (Element.prototype as unknown as { animate?: unknown }).animate; }
   });
 });

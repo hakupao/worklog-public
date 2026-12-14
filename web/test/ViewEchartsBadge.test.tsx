@@ -37,12 +37,14 @@ describe("ECharts tooltips pick the badge image up after the chart was built", (
     for (const n of ["流向", "并行关系网", "会话平行坐标"]) secs[n] = await viewOf(n);
     await waitFor(() => { for (const n of Object.keys(secs)) expect(chartOf(n)).toBeDefined(); });
     const first = Object.fromEntries(Object.keys(secs).map((n) => [n, chartOf(n)]));   // the options as first set
-    const probe: Record<string, () => string> = {
+    const probe: Record<string, () => string | HTMLElement> = {
       "流向": () => first["流向"].tooltip.formatter({ name: "t:T1", value: 90, data: {} }),
       "并行关系网": () => first["并行关系网"].tooltip.formatter({ name: "T1", value: 90, data: {} }),
       "会话平行坐标": () => first["会话平行坐标"].tooltip.formatter({ data: { sid: "A" } }),
     };
-    for (const n of Object.keys(probe)) await waitFor(() => expect(probe[n]()).toContain('<img class="tbimg"'));
+    // 里 hands ECharts one persistent element (its kicker line is LED — EChart.tsx); the badge <img> is in its HTML
+    const html = (r: string | HTMLElement) => (typeof r === "string" ? r : r.innerHTML);
+    for (const n of Object.keys(probe)) await waitFor(() => expect(html(probe[n]())).toContain('<img class="tbimg"'));
   });
   it("sankey / graph: the option is set again when the glyph chunk arrives — task labels become {g<i>|}{c|code} with rich images", async () => {
     stServer({ sessions: (from, to) => ({ ...VIZ, range: { from, to } }), tasks: VIZ_TASKS });

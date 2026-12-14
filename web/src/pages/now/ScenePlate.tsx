@@ -4,11 +4,13 @@ import { periodOf, sunTimes } from "../../cal/sun";
 import type { StrKey } from "../../i18n/strings";
 import { t } from "../../i18n/t";
 import { reducedMotion } from "../../led/motion";
+import { d, DUR, EASE } from "../../motion/tokens";
 import { jstDate, jstMinute } from "../../predict/time";
 import { loadScenes } from "../../scene/load";
 import { useV2 } from "../../ui/context";
 import { Led, type LedSeg } from "../../ui/Led";
 import { useWorld } from "../../world/store";
+import { isWorldBusy } from "../../world/transitions";
 
 type Scenes = Awaited<ReturnType<typeof loadScenes>>;
 
@@ -122,6 +124,8 @@ export function ScenePlate({ now, alert }: { now: number; alert: boolean }) {
       if (!s) return;
       const { world: w, alert: dim } = params.current;
       mod.drawScene(s.ctx, mod.sampleFrame(def, frame, still ? def.meta.still ?? 2 : (ts - t0) / 1000, ROWS), w, s.w / COLS, dim, def.period);
+      // the plate's first frame fades in over base (motion §9); turns and world changes keep their own crossfade
+      if (!painted.current && !reducedMotion() && typeof cv.animate === "function") cv.animate([{ opacity: 0 }, { opacity: 1 }], { duration: d(DUR.base), easing: EASE.out });
       painted.current = true;
     };
     paintNow.current = () => paint(performance.now());
@@ -143,7 +147,8 @@ export function ScenePlate({ now, alert }: { now: number; alert: boolean }) {
   const prevWorld = useRef(world), first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (prevWorld.current !== world) { prevWorld.current = world; fade(WORLD_MS); }
+    // a world transition in flight carries the plate in its snapshots: its own crossfade would only blur them (§7)
+    if (prevWorld.current !== world) { prevWorld.current = world; if (!isWorldBusy()) fade(WORLD_MS); }
     paintNow.current();
   }, [alert, world]); // eslint-disable-line react-hooks/exhaustive-deps
 

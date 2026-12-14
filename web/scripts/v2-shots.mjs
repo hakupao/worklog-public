@@ -470,8 +470,8 @@ await page.goto(q(TL, "world=ura")); await page.waitForSelector(".tl .band"); aw
 const first = page.locator(".srow[data-id]:not(.note)").first();
 if (await first.count()) {
   await first.click(); await page.waitForTimeout(700);
-  await page.locator(".v2-drawer .acts-row button").first().click();
-  await page.locator(".v2-drawer select.task-select").selectOption("__new__"); await page.waitForTimeout(500);
+  await page.locator(".ov-drawer .acts-row button").first().click();
+  await page.locator(".ov-drawer select.task-select").selectOption("__new__"); await page.waitForTimeout(500);
   await shot("timeline-newtask-dialog");
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await settle();
 } else errors.push("no session row for the new-task dialog shot");
@@ -501,16 +501,16 @@ for (const world of ["ura", "omote"]) {
   await page.goto(`${BASE}/#/v2/tasks?status=all&world=${world}`); await page.waitForSelector(".tk .trow"); await settle();
   await shot(`tasks-${world}`);
   const id = process.env.TK_TASK ?? await page.locator(".trow[data-id]").first().getAttribute("data-id");
-  await page.goto(`${BASE}/#/v2/tasks/${id}?status=all&world=${world}`); await page.waitForSelector(".v2-drawer.on .dw-b"); await settle();
+  await page.goto(`${BASE}/#/v2/tasks/${id}?status=all&world=${world}`); await page.waitForSelector(".ov-drawer[data-ov=open] .dw-b"); await settle();
   await shot(`tasks-drawer-${world}`);
-  await page.locator(".v2-drawer .dw-b").evaluate((el) => { el.scrollTop = el.scrollHeight; }); await page.waitForTimeout(300);
+  await page.locator(".ov-drawer .dw-b").evaluate((el) => { el.scrollTop = el.scrollHeight; }); await page.waitForTimeout(300);
   await shot(`tasks-drawer-bottom-${world}`);
 }
 await page.goto(`${BASE}/#/v2/tasks?status=all&world=ura`); await page.waitForSelector(".tk .trow"); await settle();
-const free = page.locator(".v2-drawer .danger button:not([disabled])");
+const free = page.locator(".ov-drawer .ov-bar button.danger:not([disabled])");
 for (const id of await page.locator(".trow[data-id]").evaluateAll((els) => els.map((e) => e.dataset.id))) {
-  await page.goto(`${BASE}/#/v2/tasks/${id}?status=all&world=ura`); await page.waitForSelector(".v2-drawer.on .danger"); await page.waitForTimeout(600);
-  if (await free.count()) { await free.click(); await page.locator(".v2-drawer .dw-b").evaluate((el) => { el.scrollTop = el.scrollHeight; }); await page.waitForTimeout(300); await shot("tasks-delete-confirm"); await page.keyboard.press("Escape"); break; }
+  await page.goto(`${BASE}/#/v2/tasks/${id}?status=all&world=ura`); await page.waitForSelector(".ov-drawer[data-ov=open] .ov-bar"); await page.waitForTimeout(600);
+  if (await free.count()) { await free.click(); await page.locator(".ov-drawer .dw-b").evaluate((el) => { el.scrollTop = el.scrollHeight; }); await page.waitForTimeout(300); await shot("tasks-delete-confirm"); await page.keyboard.press("Escape"); break; }
 }
 await page.keyboard.press("Escape"); await settle();
 await page.getByRole("button", { name: "日本語" }).first().click();
@@ -530,9 +530,9 @@ const plDay = async (q) => { await page.goto(`${BASE}/#/v2/plan${q}`); await pag
 for (const world of ["ura", "omote"]) {
   await plDay(`?world=${world}`); await unfocus(); await shot(`plan-${world}`);
   const d = await page.locator(".drow[data-id]").first().getAttribute("data-id").catch(() => null);
-  if (d) { await plDay(`?world=${world}&day=${encodeURIComponent(d)}`); await page.waitForSelector(".v2-drawer.on .dw-b"); await settle(); await shot(`plan-day-drawer-${world}`); }
+  if (d) { await plDay(`?world=${world}&day=${encodeURIComponent(d)}`); await page.waitForSelector(".ov-drawer[data-ov=open] .dw-b"); await settle(); await shot(`plan-day-drawer-${world}`); }
   const p = await page.locator(".ttrow[data-id]").first().getAttribute("data-id").catch(() => null);
-  if (p) { await plDay(`?world=${world}&item=${encodeURIComponent(p)}`); await page.waitForSelector(".v2-drawer.on .dw-b"); await settle(); await shot(`plan-item-drawer-${world}`); }
+  if (p) { await plDay(`?world=${world}&item=${encodeURIComponent(p)}`); await page.waitForSelector(".ov-drawer[data-ov=open] .dw-b"); await settle(); await shot(`plan-item-drawer-${world}`); }
 }
 await plDay(`/${process.env.PL_EMPTY ?? "2030-01-07"}?world=ura`); await shot("plan-not-started");
 await plDay("?world=ura");
@@ -561,14 +561,14 @@ for (const world of ["ura", "omote"]) {
   if (await page.locator(".rp-warn").count()) await page.locator(".rp-top").screenshot({ path: path.join(OUT, `report-warn-${world}.png`) });
   else errors.push("no 未关联 warning on the 週報 page (the week needs an unlinked session)");
   const cell = await rpCell("RP_CELL");
-  await rpGo(`world=${world}&cell=${encodeURIComponent(cell)}`, ".v2-drawer.on .rp-dw"); await shot(`report-drawer-${world}`);
+  await rpGo(`world=${world}&cell=${encodeURIComponent(cell)}`, ".ov-drawer[data-ov=open] .rp-dw"); await shot(`report-drawer-${world}`);
   await rpGo(`world=${world}&tpl=site`, ".rp-days .blk"); await unfocus(); await shot(`report-days-site-${world}`);
   const siteCell = await rpCell("RP_CELL_SITE");
-  await rpGo(`world=${world}&tpl=site&cell=${encodeURIComponent(siteCell)}`, ".v2-drawer.on .rp-dw"); await shot(`report-drawer-site-${world}`);
-  if (process.env.RP_CELL_XDAY) { await rpGo(`world=${world}&tpl=site&cell=${encodeURIComponent(process.env.RP_CELL_XDAY)}`, ".v2-drawer.on .rp-dw"); await shot(`report-drawer-site-xday-${world}`); }
+  await rpGo(`world=${world}&tpl=site&cell=${encodeURIComponent(siteCell)}`, ".ov-drawer[data-ov=open] .rp-dw"); await shot(`report-drawer-site-${world}`);
+  if (process.env.RP_CELL_XDAY) { await rpGo(`world=${world}&tpl=site&cell=${encodeURIComponent(process.env.RP_CELL_XDAY)}`, ".ov-drawer[data-ov=open] .rp-dw"); await shot(`report-drawer-site-xday-${world}`); }
   for (const [env, tpl, name] of [["RP_CELL_MOVED", "", "report-drawer-moved"], ["RP_CELL_MOVED_SITE", "&tpl=site", "report-drawer-site-moved"]]) {
     if (!process.env[env]) continue;
-    await rpGo(`world=${world}${tpl}&cell=${encodeURIComponent(process.env[env])}`, ".v2-drawer.on .rp-dw .moved"); await shot(`${name}-${world}`);
+    await rpGo(`world=${world}${tpl}&cell=${encodeURIComponent(process.env[env])}`, ".ov-drawer[data-ov=open] .rp-dw .moved"); await shot(`${name}-${world}`);
   }
   // 成果物 is a 現場 sheet only (an agency address with sheet=deliverables falls back to 日別作業)
   for (const s of ["tasks", "summary", "hours", "deliverables"]) { await rpGo(`world=${world}&sheet=${s}${s === "deliverables" ? "&tpl=site" : ""}`); await unfocus(); await shot(`report-${s}-${world}`); }

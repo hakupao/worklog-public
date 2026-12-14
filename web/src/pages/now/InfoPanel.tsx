@@ -8,6 +8,7 @@ import { Led, type LedSeg } from "../../ui/Led";
 import { useTip } from "../../ui/TipHost";
 import { useWorld } from "../../world/store";
 import { plain, suggestionSegs, syncText } from "./format";
+import { TipK } from "../../ui/Tip";
 
 /** 运行情报 (spec §7.1): red only when an alert rule fired; otherwise the collection times, whole, on the heading's own row
  *  (user decision 9b: the right column's quiet sections give their second line to 今日安排). An alert folds onto that
@@ -38,13 +39,14 @@ export function InfoPanel({ pred, snap }: { pred: Prediction; snap: Snapshot }) 
   const segs: LedSeg[] = [...(ura ? [] : [{ t: `${t(lang, "now.info.needs", { n })} · ` }]), { t: t(lang, "now.info.delay"), kind: "alert" },
     ...suggestionSegs(lang, a).map((x): LedSeg => ({ ...x, kind: "alert" }))];
   const head = `${t(lang, "now.info.title")} · ${t(lang, "now.info.needs", { n })}`, act = t(lang, `act.${a.action}` as StrKey);
-  const tip = <>{ura && <div className="m">{head}</div>}<div className="s">{why}</div></>;
+  const tip = <>{ura && <TipK>{head}</TipK>}<div className="s">{why}</div></>;
   return (
     <section className="info">
       <div className="sec" onPointerMove={(e) => setTip({ x: e.clientX, y: e.clientY, body: tip })} onPointerLeave={() => setTip(null)}>
         {!ura && <Led ui size={12} tier={2} fit text={t(lang, "now.info.title")} />}
         <span className="lamp red" />
-        <Led key="alert" ui size={12} tier={0} clip className="fill" text={segs} />
+        {/* naming a plan item / task (data) makes it a data board: it switches once, in the language data wave (§6) */}
+        <Led key="alert" ui={!a.subject} size={12} tier={0} clip className="fill" text={segs} />
         <a className="key pri" href={a.href} aria-label={`${act} · ${plain(segs)}`}
           onFocus={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ x: r.left, y: r.bottom, body: tip }); }}
           onBlur={() => setTip(null)}>

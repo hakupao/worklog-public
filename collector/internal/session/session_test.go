@@ -296,3 +296,16 @@ func TestToIntStrings(t *testing.T) {
 		}
 	}
 }
+
+// Antigravity keeps its settings and per-conversation scratch under ~/.gemini: agent-internal, like
+// ~/.claude and ~/.codex.
+func TestGeminiHomeIsNoise(t *testing.T) {
+	got := CleanPaths([]string{
+		goldenHome + "/.gemini/antigravity-cli/settings.json",
+		goldenHome + "/.gemini/antigravity-cli/brain/x/scratch/a.py",
+		"/work/.gemini/kept.md",
+	}, "/work", goldenHome)
+	if !reflect.DeepEqual(got, []string{"/work/.gemini/kept.md"}) {
+		t.Errorf("CleanPaths = %q", got)
+	}
+}

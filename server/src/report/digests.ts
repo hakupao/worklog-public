@@ -2,6 +2,8 @@
 // plan goals, with a shorter PDF version alongside. Regenerated only when their inputs changed, never over a hand edit.
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { diagDeps, newDiagId, recordEvent } from "../diag/events";
+import { recordableError } from "../diag/op";
 import type { Env } from "../env";
 import type { Lang } from "../i18n/langs";
 import { localize, type PolishMeta } from "../i18n/store";
@@ -144,7 +146,14 @@ async function generate(client: Anthropic, kind: keyof typeof LIMITS, input: str
   }, { timeout: 60_000 });
   const block = res.content.find((b) => b.type === "text");
   const raw = block && block.type === "text" ? block.text : "";
-  const out = z.object({ lines: z.array(z.string()), pdf_lines: z.array(z.string()), oneliner: z.string().optional() }).parse(JSON.parse(raw));
+  const out = (() => {
+    try {
+      return z.object({ lines: z.array(z.string()), pdf_lines: z.array(z.string()), oneliner: z.string().optional() }).parse(JSON.parse(raw));
+    } catch (e) {
+      // Category and length only (design 2026-11-02 §4.5): a JSON.parse message quotes the reply, and this goes to the logs and the diagnostics.
+      throw new Error(`digest reply unusable: ${(e as Error).constructor.name} (reply ${Array.from(raw).length} chars)`);
+    }
+  })();
   const text = capLines(out.lines, LIMITS[kind].text);
   const pdf = capLines(out.pdf_lines, LIMITS[kind].pdf);
   if (!text) throw new Error("empty digest text");
@@ -165,13 +174,35 @@ const ROW_COLS = "week, day, text, pdf_text, inputs_hash, edited, updated_at, on
 const loadRows = async (db: D1Database, week: string) =>
   (await db.prepare(`SELECT ${ROW_COLS} FROM report_digests WHERE week = ?1`).bind(week).all<Row>()).results;
 
-/** Generate the digests whose inputs changed. Budget: buildWeek (4) + context (1 batch) + 1 read + ≤ 8 upserts D1 queries.
- *  One failed generation is logged and counted; the other lines still go ahead. */
-export async function refreshDigests(env: Env, week: string, opts: { client?: Anthropic; now?: Date; force?: boolean } = {}) {
+/** Generate the digests whose inputs changed. Budget: buildWeek (4) + context (1 batch) + 1 read + ≤ 8 upserts + the
+ *  diagnostics row D1 queries. One failed generation is logged and counted; the other lines still go ahead.
+ *  `digest.refresh` is written only when something was generated or failed (design 2026-11-02 §4.2), and awaited:
+ *  every caller already runs this in the background. */
+export async function refreshDigests(env: Env, week: string, opts: { client?: Anthropic; now?: Date; force?: boolean; diagId?: string } = {}) {
   if (!autoDigests(env) && !opts.force) return { generated: 0, skipped: 0, failed: 0 };
   if (!env.ANTHROPIC_API_KEY && !opts.client) return { generated: 0, skipped: 0, failed: 0 };
   const client = opts.client ?? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 1 });
-  const db = env.DB, now = (opts.now ?? new Date()).toISOString();
+  const start = diagDeps.now(), base = { id: opts.diagId ?? newDiagId(), kind: "op", name: "digest.refresh" } as const;
+  let firstError: unknown, write: Promise<unknown> | undefined;
+  const save = (p: Promise<unknown>) => { write = p; };
+  try {
+    const r = await refreshWeek(env, week, client, opts.now ?? new Date(), (e) => { firstError ??= e; });
+    if (r.generated + r.failed > 0) {
+      recordEvent(env, { ...base, outcome: r.failed > 0 ? "fail" : "ok", ms: diagDeps.now() - start, context: { week, ...r },
+        error: r.failed > 0 ? String(recordableError(firstError)) : undefined }, save);
+    }
+    return r;
+  } catch (e) {
+    recordEvent(env, { ...base, outcome: "fail", ms: diagDeps.now() - start, context: { week }, error: String(e),
+      stack: e instanceof Error ? e.stack : undefined }, save);
+    throw e;
+  } finally {
+    await write;
+  }
+}
+
+async function refreshWeek(env: Env, week: string, client: Anthropic, at: Date, onFail: (e: unknown) => void) {
+  const db = env.DB, now = at.toISOString();
   const loaded = await loadInputs(db, week);   // source text, never localized
   if (!loaded) return { generated: 0, skipped: 0, failed: 0 };
   const { days } = loaded.inputs;
@@ -198,7 +229,7 @@ export async function refreshDigests(env: Env, week: string, opts: { client?: An
       await upsert(date, g, hash); dayTexts[date] = g.text; generated++;
     } catch (e) {
       // The old line (if any) still feeds the week; its hash stays stale, so the next run retries.
-      console.error("[digest] day failed", week, date, e); failed++;
+      console.error("[digest] day failed", week, date, e); failed++; onFail(e);
       if (cur) dayTexts[date] = cur.text;
     }
   }
@@ -207,7 +238,7 @@ export async function refreshDigests(env: Env, week: string, opts: { client?: An
     if (cur && (cur.edited || cur.inputs_hash === hash)) skipped++;
     else {
       try { await upsert("", await generate(client, "week", input), hash); generated++; }
-      catch (e) { console.error("[digest] week failed", week, e); failed++; }
+      catch (e) { console.error("[digest] week failed", week, e); failed++; onFail(e); }
     }
   }
   return { generated, skipped, failed };

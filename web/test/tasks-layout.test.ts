@@ -5,12 +5,12 @@ import { layoutWeek } from "../src/pages/timeline/week";
 import { J, machine, session, task } from "../src/predict/fixtures";
 import { note, weekTl } from "./tl-fixtures";
 
-const W = "2026-W40", MON = "2026-09-28";
+const W = "2026-W40", SUN = "2026-09-27";   // W40 runs Sun 9/27 – Sat 10/3
 const recv = (t: Task, received_at: string): Task => ({ ...t, received_at });
 const tasks = [recv(task("T0901-01", "alpha"), "2026-09-01"), recv(task("T0915-01", "beta", "hold"), "2026-09-15"),
   recv(task("T0915-02", "gamma", "done"), "2026-09-15"), recv(task("T0920-01", "delta"), "2026-09-20")];
 const lay = (ss: ReturnType<typeof session>[], o: { notes?: ReturnType<typeof note>[]; totals?: TaskTotal[] | null; now?: string; list?: Task[] } = {}) => {
-  const L = layoutWeek({ timeline: weekTl(W, MON, ss, o.notes), tasks: o.list ?? tasks, machines: [machine("macmini", o.now ?? "2026-10-02 14:20")],
+  const L = layoutWeek({ timeline: weekTl(W, SUN, ss, o.notes), tasks: o.list ?? tasks, machines: [machine("macmini", o.now ?? "2026-10-02 14:20")],
     now: Date.parse(J(o.now ?? "2026-10-02 14:20")), runningMin: 10 });
   return layoutTasks({ tasks: o.list ?? tasks, totals: o.totals === undefined ? [] : o.totals, week: L });
 };

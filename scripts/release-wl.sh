@@ -8,7 +8,9 @@
 # HEAD must be clean and contained in origin/main (Win11 runs the scripts and runbook from main). The assets are built from a detached
 # worktree of HEAD in a temp dir (never into <repo>/bin, which the Mac's launchd runs), so untracked
 # files cannot mark the build as modified. Assets (names that update-wl.ps1 and the Win11 runbook use):
-#   wl-darwin-arm64  wl-windows-amd64.exe  SHA256SUMS
+#   wl-darwin-arm64  wl-windows-amd64.exe  tiered-rollback-windows-amd64.exe  SHA256SUMS
+# (tiered-rollback-windows-amd64.exe from wl-v0.2.1 on; update-wl.ps1 does not install it, the Win11 tiered
+# runbook downloads it on its own so older tags still install.)
 # --dry-run runs every check and the build, prints the gh command, and publishes nothing
 # (it keeps the assets and prints where they are).
 set -euo pipefail
@@ -63,13 +65,14 @@ MK=(make -s -C "$WORK/src/collector" BIN="$DIST" VERSION="$TAG")
 GOOS=darwin GOARCH=arm64 "${MK[@]}" build
 mv "$DIST/wl" "$DIST/wl-darwin-arm64"
 "${MK[@]}" build-windows
+"${MK[@]}" build-rollback-windows
 
-(cd "$DIST" && shasum -a 256 wl-darwin-arm64 wl-windows-amd64.exe > SHA256SUMS)
+(cd "$DIST" && shasum -a 256 wl-darwin-arm64 wl-windows-amd64.exe tiered-rollback-windows-amd64.exe > SHA256SUMS)
 cat "$DIST/SHA256SUMS"
 
 GH=(gh release create "$TAG" --verify-tag --target "$SHA" --title "$TAG" $PRERELEASE
   --notes "Go wl collector $TAG built from $SHA. Verify downloads against SHA256SUMS."
-  "$DIST/wl-darwin-arm64" "$DIST/wl-windows-amd64.exe" "$DIST/SHA256SUMS")
+  "$DIST/wl-darwin-arm64" "$DIST/wl-windows-amd64.exe" "$DIST/tiered-rollback-windows-amd64.exe" "$DIST/SHA256SUMS")
 if [ -n "$DRY_RUN" ]; then
   echo "dry run: assets in $DIST; would run:"
   printf ' %q' "${GH[@]}"; echo

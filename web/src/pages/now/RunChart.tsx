@@ -11,12 +11,14 @@ import { Led } from "../../ui/Led";
 import { setHoverTask, useHoverTask } from "../../ui/hover";
 import { C, lineColor } from "../../ui/palette";
 import { useWorld } from "../../world/store";
-import { surface } from "../../chart/canvas";
+import { useCanvas } from "../../chart/useCanvas";
 import { BOT, chartHeight, DENSE_ROW, DENSE_TRACKS, drawOmote, drawUra, geometry, hitTest, layoutChart, rowHeight, TOP, type Geom, type Hover, type Track } from "./chart";
 import { taskCode } from "./format";
+import { cancelTween, canTween, covAt, covChanged, covSnap, sameAxis, tween, type CovSnap } from "./tween";
+import { answerJustSkipped, writeWindowOpen } from "../../api/dataChange";
 import { BADGE_H, TaskBadge } from "../../ui/TaskBadge";
-import { useTaskBadgesVersion } from "../../ui/taskBadges";
 import { useTip } from "../../ui/TipHost";
+import { TipK } from "../../ui/Tip";
 
 export function RunChart({ snap }: { snap: Snapshot }) {
   const { lang } = useV2(), world = useWorld();
@@ -52,29 +54,35 @@ export function RunChart({ snap }: { snap: Snapshot }) {
   // Keyed on the sessions, not on L: the snapshot (and so L) is rebuilt every minute for "now" (final review).
   const sig = useMemo(() => `${snap.sessions.map((x) => `${x.id}@${x.end}@${x.minutes}@${x.taskId}`).join("|")}#${snap.running.map((r) => r.session.id).join(",")}`, [snap]);
   useEffect(() => { setTip(null); }, [sig, setTip]);
+  // 设计 §5.2: the last draw's coverage; while a tween runs, the coverage it started from, how far it is, its paint
+  const tw = useRef<{ snap: CovSnap | null; from: CovSnap | null; e: number; paint: ((e: number) => void) | null }>({ snap: null, from: null, e: 1, paint: null });
+  useEffect(() => { const k = tw.current; return () => cancelTween(k); }, []);
+  // the canvas goes away with the last track: its record goes too, or the next canvas's first draw would tween from a
+  // picture no one sees any more
+  useLayoutEffect(() => { if (!hasTracks) { cancelTween(tw.current); tw.current.snap = null; tw.current.from = null; } }, [hasTracks]);
   const [fontTick, setFontTick] = useState(0);
-  const bv = useTaskBadgesVersion();
   // the 里 hour digits are pixel-font bitmaps: redraw once the 8px cut is in
   useEffect(() => { let live = true; void loadPixelFont(8, "zh").then(() => { if (live) setFontTick((n) => n + 1); }); return () => { live = false; }; }, []);
-  useLayoutEffect(() => {
-    const el = cv.current;
-    if (!el) return;
-    const draw = () => {
-      const s = surface(el);
-      if (!s) return;
-      const u = world === "omote" ? OMOTE_UNIT : PITCH, { offX, offY } = latticeOffset(el, u);
-      const g = geometry(L, s.w, s.h, u, offX, offY);
-      geom.current = g;
-      const h: Hover = linked !== null ? { taskId: linked } : unlinkedHover ? { taskId: null } : null;
-      if (world === "omote") drawOmote(s.ctx, L, g, h, `500 11px ${getComputedStyle(document.body).fontFamily}`);
-      else drawUra(s.ctx, L, g, h);
-    };
-    draw();
-    if (typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(draw);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [L, world, linked, unlinkedHover, fontTick, bv]);
+  // useCanvas (N5-fix): sizing, the page entrance, and the language fade with 里's wait for the 8px cut (设计 §7.1–7.3)
+  // come from the one place every page canvas takes them. Its offsets are on the 里 pitch; 表 needs its own unit's.
+  useCanvas((x, w, h, _ox, _oy, el) => {
+    const u = world === "omote" ? OMOTE_UNIT : PITCH, { offX, offY } = latticeOffset(el, u);
+    const g = geometry(L, w, h, u, offX, offY);
+    geom.current = g;
+    const paint = (gg: Geom) => world === "omote" ? drawOmote(x, L, gg, hover, `500 11px ${getComputedStyle(document.body).fontFamily}`) : drawUra(x, L, gg, hover);
+    const t = tw.current, s = covSnap(L, g, world), prev = t.snap;
+    t.snap = canTween() ? s : null;
+    // a poll changed some dots: only those tween, from the last draw's coverage (no ghost). Not an answer the judgment
+    // skipped (a remount's, a language's, the user's own write's: 设计 §5.2), nor the user's own write (LOW-7)
+    const start = !!t.snap && !!prev && covChanged(prev, s) && !answerJustSkipped() && !writeWindowOpen();
+    // a redraw mid-tween that changed no coverage (another answer of the poll, a hover, the minute) goes on with it
+    const goOn = !start && !!t.snap && !!t.from && !!prev && sameAxis(t.from, s) && !covChanged(prev, s);
+    if (!start && !goOn) { cancelTween(t); t.from = null; t.paint = null; paint(g); return; }
+    if (start) t.from = prev;
+    const from = t.from!;
+    t.paint = (e) => { t.e = e; if (e >= 1) t.from = null; paint(e < 1 ? covAt(L, g, from, e, world) : g); };
+    if (start) { t.paint(0); tween(t, (e) => t.paint?.(e)); } else t.paint(t.e);
+  }, [L, world, fontTick], cv, { enter: true, dataDeps: [L], hoverDeps: [linked, unlinkedHover] });
 
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const g = geom.current;
@@ -141,11 +149,11 @@ function SessionTip({ s, snap }: { s: SnapSession; snap: Snapshot }) {
         {s.taskId && <><TaskBadge id={s.taskId} height={BADGE_H.tip} /><span className="code" style={{ "--lc": lineColor(s.taskId) } as CSSProperties}>{taskCode(s.taskId)}</span></>}
         <span>{task ? task.title : t(lang, "now.run.unlinked")}</span>
       </div>
-      <div className="m">
+      <TipK>
         {hmOf(s.start)}–{hmOf(s.end)} · {s.machine} · {t(lang, "now.tip.min", { n: s.minutes })}
         {live ? ` · ${t(lang, "now.tip.live")}` : ""}
         {s.cost !== null ? ` · ${t(lang, "now.tip.total", { c: fmtMoney(s.cost, lang) })}` : ""}
-      </div>
+      </TipK>
       {s.summary && <div className="s">{s.summary}</div>}
     </>
   );

@@ -18,7 +18,7 @@ const cx = (i: number) => i * PITCH + PITCH / 2;
 
 describe("deriveWaterfall — the shared fixture", () => {
   it("one row per 5:00 day; the sweep's segments cut at 05:00 with their concurrency (E's 04:00–06:00 splits across the two days)", () => {
-    expect(wf.rows.map((r) => [r.day.date, r.dow])).toEqual([["2026-09-21", 0], ["2026-09-22", 1]]);
+    expect(wf.rows.map((r) => [r.day.date, r.dow])).toEqual([["2026-09-21", 1], ["2026-09-22", 2]]);   // dow 0 = Sunday
     expect(wf.rows[0].pieces.map((g) => g.c)).toEqual([1, 2, 3, 2, 1, 1, 1]);
     expect(wf.rows[0].pieces[6]).toEqual({ a: jst("2026-09-22T04:00"), b: jst("2026-09-22T05:00"), c: 1 });
     expect(wf.rows[1].pieces).toEqual([

@@ -20,7 +20,7 @@ import { deriveStars, drawStarsOmote, drawStarsUra, drawTwinkleUra, starAt, STAR
 import { tv } from "../viz/strings";
 import { SessionTip, useViewHover, useVisible } from "./DayParts";
 
-/** 会话星图: every session in the range as a star (start × log length, size = tokens, colour = task, hollow = Codex);
+/** 会话星图: every session in the range as a star (start × log length, size = tokens, colour = task, hollow = Codex, outer ring = Antigravity);
  *  hovering a task anywhere draws its constellation. The session count and the biggest token count as the key
  *  figure; no amount anywhere when stats.cost is hidden in 表. */
 export function Stars({ id, num }: ViewProps) {
@@ -46,7 +46,7 @@ function StarsChart({ st }: { st: St }) {
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawStarsOmote(x, st, prep, hover, cost, { w, h }, bodyFont)
       : drawStarsUra(x, st, prep, hover, cost, { w, h, offX, offY }, glyphOf(lang));
-  }, [st, prep, hover, cost, world, lang, tick], cv);
+  }, [st, prep, hover, cost, world, lang, tick], cv, { dataDeps: [st, prep] });
   const visible = useVisible(wrap);
   useEffect(() => {
     const el = ov.current;

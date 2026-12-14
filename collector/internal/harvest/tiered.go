@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hakupao/worklog/collector/internal/antigravity"
 	"github.com/hakupao/worklog/collector/internal/claudecode"
 	"github.com/hakupao/worklog/collector/internal/codex"
 	"github.com/hakupao/worklog/collector/internal/config"
@@ -168,14 +169,19 @@ func Backoff(tries int) time.Duration {
 	return time.Hour << (tries - 1)
 }
 
+// clockSlack (s) absorbs launchd's start jitter: a run a few ms before the quarter hour must not read an hour-old
+// summary as 3599.996 s and wait a whole slot (step_06_observation.md). Far below the 15-min run spacing. The stop
+// clock takes it too, for symmetry: its 1800 s is sampled every 900 s, so 30 s earlier changes no outcome that matters.
+const clockSlack = 30
+
 // allowed says whether a summarizer attempt on a valid entry may run at now.
 func allowed(e SummaryEntry, now float64) bool {
-	return e.Tries == 0 || now-e.Tried >= Backoff(e.Tries).Seconds()
+	return e.Tries == 0 || now-e.Tried >= Backoff(e.Tries).Seconds()-clockSlack
 }
 
 // r3Due is R3's clock: the summary is an hour old, or the session stopped 30 min ago (O2).
 func r3Due(e SummaryEntry, last *float64, now float64) bool {
-	return now-e.At >= 3600 || last != nil && now-*last >= gapMinutes*60
+	return now-e.At >= 3600-clockSlack || last != nil && now-*last >= gapMinutes*60-clockSlack
 }
 
 // rule is a §5.5 summary rule.
@@ -268,6 +274,9 @@ var filtered = map[string]func(root string, since *float64, f filter, env *rt.En
 	"codex": func(root string, since *float64, f filter, env *rt.Env, yield func(*session.RawSession)) {
 		codex.IterSessionsFiltered(root, since, codex.Filter{Keep: f.keep, Empty: f.empty, Skip: f.skip}, env, yield)
 	},
+	"antigravity": func(root string, since *float64, f filter, env *rt.Env, yield func(*session.RawSession)) {
+		antigravity.IterSessionsFiltered(root, since, antigravity.Filter{Keep: f.keep, Empty: f.empty, Skip: f.skip}, env, yield)
+	},
 }
 
 // agentOf is the agent of an index entry's key ("agent:sessionID"; a kind=none entry is "agent:").
@@ -292,6 +301,8 @@ func RunTiered(cfg *config.Config, st Store, roots []Root, sum Summarizer, since
 	}
 	known := candidates(tasks)
 	flavour := pypath.HostFlavour(env.GOOS)
+	wt := loadWorktrees(cfg)
+	defer saveWorktrees(wt, env)
 	state := LoadState(cfg.StatePath())
 	now := epoch(opts.Now)
 	if opts.Rescan {
@@ -398,7 +409,7 @@ func RunTiered(cfg *config.Config, st Store, roots []Root, sum Summarizer, since
 			if e, ok := session.EndedAt(raw.Messages); ok {
 				end = &e
 			}
-			taskID, method := link.Decide(raw.Cwd, start, end, known, cfg.Projects, flavour)
+			taskID, method := link.Decide(linkCwd(wt, raw.Cwd, cfg, flavour), start, end, known, cfg.Projects, flavour)
 			in := fingerprintInput(raw, taskID, method)
 			if onFingerprint != nil {
 				onFingerprint(in)
@@ -438,6 +449,7 @@ func RunTiered(cfg *config.Config, st Store, roots []Root, sum Summarizer, since
 		}
 		cs.Prune(now, window, func(p string) bool { _, err := os.Stat(p); return err == nil })
 	}
+	saveWorktrees(wt, env)
 	if err := saveStates(cfg, state, cs, env); err != nil {
 		return res, err
 	}

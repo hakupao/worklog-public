@@ -1,5 +1,5 @@
-// Package cli is the wl command line (cli.py): new, done, hold, note, ls, harvest, review and
-// plan judge, with Python's arguments, output lines and exit codes (spec §4.1).
+// Package cli is the wl command line (cli.py): new, done, hold, note, ls, harvest, review, plan
+// judge and diag, with Python's arguments, output lines and exit codes (spec §4.1).
 package cli
 
 import (
@@ -52,16 +52,24 @@ func init() {
 			opts: []option{
 				{names: []string{"--claude-root"}, kind: value, meta: "PATH"},
 				{names: []string{"--codex-root"}, kind: value, meta: "PATH"},
+				{names: []string{"--antigravity-root"}, kind: value, meta: "PATH"},
 				{names: []string{"--since"}, kind: value, meta: "INTEGER", help: "直近N日以内に更新されたログのみ対象（既定: 14日、--refresh-meta は全期間）"},
 				{names: []string{"--refresh-meta", "--files-only"}, kind: flag, help: "既存セッションの成果物候補と token 用量・費用だけを更新する（--files-only は旧名）"},
 				{names: []string{"--tiered"}, kind: flag, help: "スケジューラ用: 変わったログだけを読み、期限の来た仕事だけを行う"},
 			}},
-		{name: "review", run: runReview, help: "週次の AI 振り返りを生成してサーバーに保存する。",
+		{name: "review", run: runReview, help: "週次の AI 振り返りを生成してサーバーに保存する。週は日曜〜土曜。旧週を --force で再生成すると日曜〜土曜で上書きする。",
 			opts: []option{{names: []string{"--week"}, kind: value, meta: "YYYY-Www", help: "対象週（例: 2026-W39）。既定は先週"}, {names: []string{"--force"}, kind: flag, help: "既存の振り返りを作り直す"}}},
 		{name: "plan", help: "計画 / 今日の予定", sub: []*command{
 			{name: "judge", run: runPlanJudge, help: "今日の予定をセッションと突き合わせて判定する（指紋が同じでも再判定する）。",
 				opts: []option{{names: []string{"--date"}, kind: value, meta: "YYYY-MM-DD", help: "対象日（YYYY-MM-DD、JST）。既定は今日"}}},
 		}},
+		{name: "diag", opt: []string{"ID"}, run: runDiag, help: "Show the diagnostics events: the summary and recent failures, or everything under one ID.",
+			opts: []option{
+				{names: []string{"--name"}, kind: value, meta: "NAME", help: "only this route or operation"},
+				{names: []string{"--since"}, kind: value, meta: "WHEN", help: "30m, 2h, 7d or a date (default: 24 hours; with an ID: all kept)"},
+				{names: []string{"--fail"}, kind: flag, help: "only failures"},
+				{names: []string{"--json"}, kind: flag, help: "the raw data"},
+			}},
 	}
 }
 
@@ -87,6 +95,9 @@ func crash(env *rt.Env, p any) {
 func dispatch(env *rt.Env, path string, group []*command, args []string) int {
 	for i, tok := range args {
 		switch {
+		case tok == "--version" && path == "wl":
+			out(env, "wl %s", Version)
+			return 0
 		case tok == "--help":
 			groupHelp(env.Stdout, path, group)
 			return 0
@@ -161,11 +172,18 @@ func argsSpec(c *command) string {
 	for _, a := range c.args {
 		s += " " + a
 	}
+	for _, a := range c.opt {
+		s += " [" + a + "]"
+	}
 	return s
 }
 
 func groupHelp(w io.Writer, path string, group []*command) {
-	lines := []string{"Usage: " + path + " [OPTIONS] COMMAND [ARGS]...", "", "Options:", "  --help  Show this message and exit.", "", "Commands:"}
+	lines := []string{"Usage: " + path + " [OPTIONS] COMMAND [ARGS]...", "", "Options:"}
+	if path == "wl" {
+		lines = append(lines, "  --version  Show the version and exit.")
+	}
+	lines = append(lines, "  --help  Show this message and exit.", "", "Commands:")
 	for _, c := range group {
 		lines = append(lines, fmt.Sprintf("  %-8s %s", c.name, c.help))
 	}
@@ -220,7 +238,7 @@ func client(cfg *config.Config, env *rt.Env) (*api.Client, int) {
 	return api.NewClient(api.ClientConfig{
 		URL: cfg.APIURL, Token: cfg.APIToken,
 		AccessID: cfg.AccessClientID, AccessSecret: cfg.AccessClientSecret,
-		OutboxDir: filepath.Join(cfg.Home, "outbox"), Version: Version,
+		OutboxDir: filepath.Join(cfg.Home, "outbox"), Version: Version, Machine: cfg.Machine,
 	}, env), 0
 }
 

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { langOf } from "../i18n/langs";
 import { localize } from "../i18n/store";
+// format check only: same key set
 import { weekRange } from "../jst";
 import { ReviewIn } from "../schemas";
 
@@ -17,6 +18,7 @@ reviews.get("/", async (c) => {
 
 reviews.get("/:week", async (c) => {
   const week = c.req.param("week");
+  // format check only: same key set as the Sunday-first week
   if (!weekRange(week)) return c.json({ error: "invalid week" }, 400);
   const row = await c.env.DB.prepare("SELECT * FROM weekly_reviews WHERE week = ?1").bind(week).first<Record<string, any>>();
   if (!row) return c.json({ error: "no review" }, 404);

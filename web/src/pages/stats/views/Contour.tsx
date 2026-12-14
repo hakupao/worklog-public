@@ -31,7 +31,7 @@ function ContourMap({ land }: { land: Tr }) {
   const geom = useRef<ContourGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawContourOmote(x, land, { w, h }, bodyFont) : drawContourUra(x, land, { w, h, offX, offY }, glyphOf(lang));
-  }, [land, world, lang, tick]);
+  }, [land, world, lang, tick], undefined, { dataDeps: [land] });
   useEffect(() => { setTip(null); }, [land, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, hit = g ? contourAt(g, e.clientX - r.left, e.clientY - r.top) : null;

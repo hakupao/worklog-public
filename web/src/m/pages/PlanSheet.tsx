@@ -6,6 +6,7 @@ import type { StrKey } from "../../i18n/strings";
 import { t } from "../../i18n/t";
 import { reportWriteError } from "../../pages/writeError";
 import { useV2 } from "../../ui/context";
+import { ActionBar, OvBtn } from "../../ui/ov/parts";
 import { Seg } from "../ui/Seg";
 import { Sheet } from "../ui/Sheet";
 import { PlanGoneError, type PlanActions } from "./planActions";
@@ -64,10 +65,10 @@ export function PlanSheet({ item, act, onClose }: { item: DayPlanItem; act: Plan
           onChange={(v) => setMs(v === "auto" ? null : v)} />
         {item.ai_status && <p className="m-note">{t(lang, "m.plan.ai", { s: t(lang, `m.plan.st.${item.ai_status}` as StrKey) })}{item.ai_note ? ` · ${item.ai_note}` : ""}</p>}
       </div>
-      <div className="m-actions">
-        <button type="button" className="m-btn danger" disabled={busy} onClick={() => void del()}>[{t(lang, armed ? "m.plan.deleteConfirm" : "m.plan.delete")}]</button>
-        <button type="button" className="m-btn pri" disabled={busy} onClick={() => void save()}>[{t(lang, "m.plan.save")}]</button>
-      </div>
+      <ActionBar>
+        <OvBtn kind="danger" disabled={busy} onClick={() => void del()}>{`[${t(lang, armed ? "m.plan.deleteConfirm" : "m.plan.delete")}]`}</OvBtn>
+        <OvBtn kind="primary" disabled={busy} onClick={() => void save()}>{`[${t(lang, "m.plan.save")}]`}</OvBtn>
+      </ActionBar>
     </Sheet>
   );
 }

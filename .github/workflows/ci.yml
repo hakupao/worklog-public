@@ -1,78 +1,101 @@
 name: CI
 
+# 只改文档（docs/ 除 docs/guide/usage.md、根目录 *.md、issue/PR 模板）或本机映射 config.toml 的 push 连 workflow 都不启动。
+# 不能一刀切忽略 **.md：collector/testdata、scripts/tests、skills/wl、docs/guide/usage.md 是测试或构建的输入。
+# 后写的模式覆盖先写的，所以 docs/guide/usage.md 要写在 !docs/** 之后。打 tag 时不看路径（GitHub 不对 tag push 求值 paths）。
+# 必需检查会被路径过滤卡住的问题目前不存在：私有仓库在 Free 计划下没有分支保护（API 返回 403）。
+# 以后要开保护，得先去掉 on.paths（改由 changes 判断），否则被过滤的提交不产生检查，必需检查会一直卡住。
 on:
   push:
     branches: [main]
+    tags: ['wl-v*']
+    paths: &paths
+      - '**'
+      - '!docs/**'
+      - 'docs/guide/usage.md'
+      - '!*.md'
+      - '!config.toml'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/pull_request_template.md'
   pull_request:
+    paths: *paths
+  workflow_dispatch:
 
-# 同一分支上后推的提交会取消还在跑的旧 run，避免排队浪费。
+# paths-filter 在 PR 上通过 API 列改动文件，需要 pull-requests: read。
+permissions:
+  contents: read
+  pull-requests: read
+
+# PR 和其他分支：后推的提交取消还在跑的旧 run。
+# main 和 tag：每个提交都要完整跑完，所以 group 带上 sha，每次 push 一个独立的 group。
+# 只把 cancel-in-progress 设成 false 不够：同一 group 最多留一个排队的 run，连推三次时中间那次仍会被取消。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # 每个 job 只在相关目录变化时跑（2026-10 Actions 额度用尽：一半以上的 push 只改了文档，却跑完全套，
-  # Windows job 还按双倍计费）。只改文档的 push 只剩这一个几秒钟的 job。
-  # app = web + server：两边的测试互相读对方的文件（prefs/defaults.json、badge 名单、web/package.json），
-  # 所以一起跑；docs/guide 是网页的「说明」页。collector = Go 采集器（go job 也跑 scripts/ 的发布脚本测试）。
-  # scripts = scripts/*.test.mjs（node --test）。改了本文件时全部重跑。
+  # 每个 job 只在相关文件变化时跑（2026-10 Actions 额度用尽：一半以上的 push 只改了文档，却跑完全套，
+  # Windows job 还按双倍计费）。只改文档的 push 由顶部 on.paths 挡掉，连本 job 也不启动。
+  # server：server/test 不读 web 的任何文件。web：web 的测试和演示站会读 server/src（badge、prefs/defaults.json）和周次夹具，
+  # docs/guide/usage.md 是网页的「说明」页。collector = Go 采集器（测试读 config.example.toml 和周次夹具，
+  # go job 还跑 release-wl.sh 的测试）。scripts = scripts/*.test.mjs（node --test）。改了本文件时全部重跑。
+  # full = 打 wl-v* tag 或手动触发：不看改动，全部 job 连同 Windows 一起跑。
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      app: ${{ steps.f.outputs.app }}
+      full: ${{ steps.full.outputs.full }}
+      server: ${{ steps.f.outputs.server }}
+      web: ${{ steps.f.outputs.web }}
       collector: ${{ steps.f.outputs.collector }}
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v3
+      - id: full
+        run: echo "full=${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}" >> "$GITHUB_OUTPUT"
+      - if: steps.full.outputs.full != 'true'
+        uses: actions/checkout@v7
+      - if: steps.full.outputs.full != 'true'
+        uses: dorny/paths-filter@v3
         id: f
         with:
           filters: |
             ci: &ci
-              - .github/workflows/**
-            app:
+              - .github/workflows/ci.yml
+            server:
+              - *ci
+              - server/**
+            web:
               - *ci
               - web/**
-              - server/**
-              - docs/guide/**
+              - server/src/**
+              - server/package.json
+              - server/package-lock.json
+              - server/test/fixtures/sunday-weeks.json
+              - docs/guide/usage.md
             collector:
               - *ci
               - collector/**
-              - scripts/**
+              - scripts/release-wl.sh
+              - scripts/tests/release-wl.sh
               - config.example.toml
+              - server/test/fixtures/sunday-weeks.json
             scripts:
               - *ci
               - scripts/**
+              - skills/**
 
-  server:
-    name: server (typecheck + vitest)
+  # server 与 web 合成一个 job：web 本来就要装 server 的依赖（typecheck:demo），合并后 checkout / setup-node /
+  # server npm ci 只做一次，计费也只向上取整一次。没变的一边在步骤级跳过。
+  # 不分片：分到多台机器只缩短等待时间，每台都要重新准备并各自向上取整，计费分钟反而变多。
+  app:
+    name: app (server + web · typecheck + vitest)
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.server == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      # vitest 跑在本地 miniflare 上：D1 用 server/migrations/ 建表，
-      # Access 的测试密钥由 vitest.config.ts 当场生成，因此不需要任何 secret。
-      - run: npm test
-
-  web:
-    name: web (typecheck + vitest)
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
+    timeout-minutes: 25
+    env:
+      RUN_SERVER: ${{ needs.changes.outputs.full == 'true' || needs.changes.outputs.server == 'true' }}
+      RUN_WEB: ${{ needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -82,22 +105,44 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             server/package-lock.json
-      - run: npm ci
+      - run: npm ci --prefix server
+      - if: env.RUN_WEB == 'true'
+        run: npm ci --prefix web
+      - if: env.RUN_SERVER == 'true'
+        run: npm run typecheck
+        working-directory: server
+      # vitest 跑在本地 miniflare 上：D1 用 server/migrations/ 建表，
+      # Access 的测试密钥由 vitest.config.ts 当场生成，因此不需要任何 secret。
+      - if: env.RUN_SERVER == 'true'
+        run: npm test
+        working-directory: server
       # typecheck:demo 编译演示站，它把 server/src 打进浏览器，类型和依赖来自 server/node_modules。
-      - run: npm ci --prefix ../server
-      - run: npm run typecheck
-      - run: npm run typecheck:demo
-      - run: npm test
+      - if: env.RUN_WEB == 'true'
+        run: npm run typecheck
+        working-directory: web
+      - if: env.RUN_WEB == 'true'
+        run: npm run typecheck:demo
+        working-directory: web
+      # 拆成两步，分别看得到耗时。
+      - if: env.RUN_WEB == 'true'
+        run: npx vitest run
+        working-directory: web
+      # 每次只重跑 .ts 逻辑测试；含组件渲染的完整时区重跑在 tz-weekly.yml。
+      - if: env.RUN_WEB == 'true'
+        run: node scripts/test-tz.mjs --pure
+        working-directory: web
 
+  # Windows runner 按双倍计费，平时只跑 ubuntu；打 wl-v* tag（发布前）或手动触发时才加跑 Windows。
   go:
     name: go (vet + test, ${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.collector == 'true'
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.collector == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     defaults:
       run:
         working-directory: collector
@@ -136,8 +181,9 @@ jobs:
   scripts:
     name: scripts (node --test)
     needs: changes
-    if: needs.changes.outputs.scripts == 'true'
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.scripts == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -293,7 +293,7 @@ func isoToYMD(isoYear, week, wday int, year, month, day *int) int {
 		return -4
 	}
 	jan1 := time.Date(isoYear, time.January, 1, 0, 0, 0, 0, time.UTC)
-	firstWeekday := (int(jan1.Weekday()) + 6) % 7 // Monday = 0
+	firstWeekday := (int(jan1.Weekday()) + 6) % 7 // Monday = 0 (Python-parity port, not week semantics)
 	if week <= 0 || week >= 53 {
 		leap := daysIn(isoYear, 2) == 29
 		if !(week == 53 && (firstWeekday == 3 || (firstWeekday == 2 && leap))) {

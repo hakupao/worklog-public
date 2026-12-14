@@ -5,6 +5,7 @@ import { TasksPage } from "../src/pages/TasksPage";
 import type { AutoDeliverable } from "../src/api/types";
 import { J, session } from "../src/predict/fixtures";
 import { applyWorld } from "../src/world/store";
+import { OvLedProvider } from "../src/ui/ov/led";
 import { V2TestProvider } from "./helpers";
 import { tkServer } from "./tk-serve";
 
@@ -33,15 +34,14 @@ describe("案件 drawer — fields", () => {
     const d = await screen.findByRole("dialog", { name: /案件 0901-01/ });
     await within(d).findByText("alpha 改修");
     expect(within(d).getByText("T20260901-01")).toBeTruthy();
-    const img = await within(d.querySelector<HTMLElement>(".dw-h")!).findByRole("img", { name: "0901-01" });
+    const img = await within(d.querySelector<HTMLElement>(".dw-sub")!).findByRole("img", { name: "0901-01" });
     expect(img.getAttribute("height")).toBe("56");
-    expect(d.querySelector(".dw-h .code")!.textContent).toBe("0901-01");
+    expect(d.querySelector(".dw-sub .code")!.textContent).toBe("0901-01");
     expect(within(d).getByText("田中さん")).toBeTruthy();
     expect(within(d).getByText("order")).toBeTruthy();
     expect(within(d).getByText("まず帳票から")).toBeTruthy();
     // 90 min + 30 min note; the hidden 30 min session is 不计入
-    expect(d.querySelector(".sum .big")!.textContent).toBe("2.0h 合计");
-    await waitFor(() => expect(d.textContent).toContain("本周 2.0h · 2 个会话"));
+    await waitFor(() => expect([...d.querySelectorAll(".ov-figs .fg")].map((f) => [f.querySelector("b")!.textContent, f.querySelector("span")!.textContent])).toEqual([["2.0h", "合计"], ["2.0h", "本周"], ["2", "会话"]]));
     // cost: only the not-hidden session's $2
     expect(d.textContent).toContain("AI 费用 $2.00");
     expect([...d.querySelectorAll(".wk .d b")].map((b) => b.textContent)).toEqual(["–", "1.5", "0.5", "–", "–"]);
@@ -86,9 +86,9 @@ describe("案件 drawer — fields", () => {
     page("#/v2/tasks/T20260901-01");
     const d = await screen.findByRole("dialog");
     const reopen = await within(d).findByRole("button", { name: "改回进行中" });
-    expect(reopen.classList.contains("pri")).toBe(true);
+    expect(reopen.classList.contains("p")).toBe(true);
     const hold = within(d).getByRole("button", { name: "保留" });
-    expect(hold.classList.contains("pri")).toBe(false);
+    expect(hold.classList.contains("p")).toBe(false);
     fireEvent.click(hold);
     await waitFor(() => expect(patches(srv.calls)).toEqual([{ status: "hold" }]));
   });
@@ -107,7 +107,7 @@ describe("案件 drawer — fields", () => {
     page("#/v2/tasks/T20260901-01");
     const d = await screen.findByRole("dialog");
     await within(d).findByText("alpha 改修");
-    expect(d.querySelector(".sum .sit")!.textContent).toMatch(/^本周 -- · /);
+    expect([...d.querySelectorAll(".ov-figs .fg")].map((f) => [f.querySelector("b")!.textContent, f.querySelector("span")!.textContent])[1]).toEqual(["--", "本周"]);
   });
   it("status: the clicked button goes away, focus lands on the row's first transition (not on the page)", async () => {
     page("#/v2/tasks/T20260901-01");
@@ -153,8 +153,53 @@ describe("案件 drawer — fields", () => {
     fireEvent.keyDown(row, { key: "Enter" });
     const d = await screen.findByRole("dialog", { name: /案件 0901-01/ });
     await waitFor(() => expect(document.activeElement).toBe(d));
-    fireEvent.click(within(d).getByRole("button", { name: "关闭" }));
+    fireEvent.click(within(d).getByRole("button", { name: /关闭/ }));
     await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+});
+
+describe("案件 drawer on the B grammar (overlays Task 4)", () => {
+  it("head kicker + editable title, figures, ruled rows, status and delete in the bar", async () => {
+    page("#/v2/tasks/T20260901-01");
+    const d = await screen.findByRole("dialog", { name: /案件 0901-01/ });
+    await within(d).findByText("alpha 改修");
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("TASK");             // the code is the chip under the head, once
+    expect(d.querySelector(".ov-hd .ttl")!.textContent).toContain("alpha 改修");
+    expect(within(d.querySelector<HTMLElement>(".ov-hd")!).getByRole("button", { name: /案件名/ })).toBeTruthy();
+    await waitFor(() => expect([...d.querySelectorAll(".ov-figs .fg")].map((f) => [f.querySelector("b")!.textContent, f.querySelector("span")!.textContent]))
+      .toEqual([["2.0h", "合计"], ["2.0h", "本周"], ["2", "会话"]]));
+    expect([...d.querySelectorAll(".ov-row .lb")].map((e) => e.textContent)).toEqual(["依頼元", "项目", "受領日", "完了日", "状态", "手动工时", "ID"]);
+    const bar = d.querySelector<HTMLElement>(".ov-bar")!;
+    expect([...bar.querySelectorAll("button.ov-btn")].map((b) => b.textContent)).toEqual(["标为完了", "保留", "删除案件"]);
+    expect(within(bar).getByRole("button", { name: "标为完了" }).classList.contains("p")).toBe(true);
+    expect(within(bar).getByRole("button", { name: "删除案件" }).classList.contains("danger")).toBe(true);
+  });
+});
+
+describe("案件 drawer — a long title is read whole at rest (Task 4 fix round 1)", () => {
+  const LONG = "顧客マスタ移行スクリプトの検証と本番相当データでの件数および合計金額の突合を行い差異の原因を特定して報告書にまとめる作業";
+  const open = async () => {
+    srv.db.tasks[0].title = LONG;
+    window.location.hash = "#/v2/tasks/T20260901-01";
+    render(<V2TestProvider><OvLedProvider><TasksPage /><ToastHost /></OvLedProvider></V2TestProvider>);
+    const d = await screen.findByRole("dialog", { name: /案件 0901-01/ });
+    return await waitFor(() => { const t = d.querySelector<HTMLElement>(".ov-hd .ttl"); if (!t?.querySelector("[title]")) throw new Error("no title yet"); return t; });
+  };
+  it("表: the title wraps — no clip / ellipsis, the full text in a title attribute", async () => {
+    applyWorld("omote");
+    const ttl = await open();
+    expect(LONG.length).toBeGreaterThanOrEqual(60);
+    expect(ttl.classList.contains("wrap")).toBe(true);
+    expect(ttl.querySelector(".iblk, canvas")).toBeNull();               // ink, no clipped LED block
+    expect(ttl.textContent).toBe(LONG);
+    expect(ttl.querySelector("[title]")!.getAttribute("title")).toBe(LONG);
+  });
+  it("里: the title is multi-line LED (LedLines), not one clipped board", async () => {
+    applyWorld("ura");
+    const ttl = await open();
+    expect(ttl.classList.contains("wrap")).toBe(true);
+    expect(ttl.querySelector(".ledlines")).not.toBeNull();
+    expect(ttl.querySelector("[title]")!.getAttribute("title")).toBe(LONG);
   });
 });
 
@@ -170,7 +215,7 @@ describe("案件 drawer — new task", () => {
     await waitFor(() => expect(window.location.hash).toBe("#/v2/tasks/T20261002-01"));
     const d = await screen.findByRole("dialog", { name: /案件 1002-01/ });
     expect(await within(d).findByText("epsilon 新規")).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: "新建案件" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "新建案件" })).toBeNull());   // after its exit frames
   });
 });
 
@@ -214,6 +259,14 @@ describe("案件 drawer — 成果物", () => {
     fireEvent.click(within(d).getByRole("button", { name: "收回成果物 成果物/設計.xlsx" }));
     await waitFor(() => expect(within(d).queryByRole("button", { name: /已排除/ })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(within(d).getByRole("textbox", { name: "新增成果物" })));
+  });
+  it("N6 item 1: the 已排除 box is a flow-root, so the list's margins stay inside the height it expands and folds", async () => {
+    srv = tkServer({ auto: { "T20260901-01": [auto("/w/repo/notes.md", { verdict: "out", source: "model", reason: "调查笔记" })] } });
+    page("#/v2/tasks/T20260901-01");
+    const d = await screen.findByRole("dialog");
+    fireEvent.click(await within(d).findByRole("button", { name: "已排除（1）" }));
+    const wrap = within(d).getByText("notes.md").closest("ul")!.parentElement!;
+    expect(wrap.style.display).toBe("flow-root");
   });
   it("a server without auto_deliverables (before the migration) shows the hand-picked list alone", async () => {
     page("#/v2/tasks/T20260901-01");
@@ -335,27 +388,29 @@ describe("案件 drawer — delete", () => {
     expect((await within(d).findByRole("button", { name: "删除案件" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(d).getByText("还关联着 1 个会话和 0 条备注，先解除关联才能删除")).toBeTruthy();
   });
-  it("English counts: 1 session, not \"1 sessions\" (summary line and the refusal)", async () => {
+  it("English counts: 1 session, not \"1 sessions\" (the refusal; the figure is a bare count)", async () => {
     srv = tkServer({ sessions: [session("s1", "2026-09-29 10:00", "2026-09-29 11:00", { task_id: "T20260901-01" })], notes: [] });
     window.location.hash = "#/v2/tasks/T20260901-01";
     render(<V2TestProvider lang="en"><TasksPage /><ToastHost /></V2TestProvider>);
     const d = await screen.findByRole("dialog");
     expect(await within(d).findByText("1 session and 0 notes are linked — unlink them first")).toBeTruthy();
-    await waitFor(() => expect(d.querySelector(".sum")!.textContent).toMatch(/· 1 session(?!s)/));
+    await waitFor(() => expect([...d.querySelectorAll(".ov-figs .fg")].map((f) => [f.querySelector("b")!.textContent, f.querySelector("span")!.textContent])[2]).toEqual(["1", "Sessions"]));
   });
   it("one confirm step (focus on 取消, Esc backs out to the button); deleting closes to the list with no 404 refetch", async () => {
     const { container } = page("#/v2/tasks/T20260915-01");
     const d = await screen.findByRole("dialog", { name: /案件 0915-01/ });
     const del = await within(d).findByRole("button", { name: "删除案件" });
     fireEvent.click(del);
-    const confirm = within(d).getByRole("alertdialog", { name: "删除 0915-01？删除后无法恢复。" });
+    expect(within(d).queryByRole("alertdialog")).toBeNull();                    // the shared Confirm, above the drawer
+    const confirm = screen.getByRole("alertdialog", { name: "删除" });
+    expect(confirm.textContent).toContain("删除 0915-01？删除后无法恢复。");
     await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "取消" })));
     fireEvent.keyDown(confirm, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: /案件 0915-01/ })).toBeTruthy();       // only the confirm step closed
     await waitFor(() => expect(document.activeElement).toBe(within(d).getByRole("button", { name: "删除案件" })));
     fireEvent.click(within(d).getByRole("button", { name: "删除案件" }));
     const fetches = vi.mocked(fetch);
-    fireEvent.click(within(d).getByRole("button", { name: "确认删除" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(window.location.hash).toBe("#/v2/tasks"));
     const at = fetches.mock.calls.findIndex(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
     expect(fetches.mock.calls.slice(at + 1).some(([u]) => String(u) === "/api/tasks/T20260915-01")).toBe(false);
@@ -368,7 +423,7 @@ describe("案件 drawer — delete", () => {
     const d = await screen.findByRole("dialog");
     fireEvent.click(await within(d).findByRole("button", { name: "删除案件" }));
     srv.failNext((m) => (m === "DELETE" ? new Response(JSON.stringify({ error: "linked", sessions: 0, notes: 0, plans: 2 }), { status: 409 }) : null));
-    fireEvent.click(within(d).getByRole("button", { name: "确认删除" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "确认删除" }));
     expect(await screen.findByText("还关联着 0 个会话、0 条备注和 2 条计划，先解除关联才能删除")).toBeTruthy();
     expect(window.location.hash).toBe("#/v2/tasks/T20260915-01");
     await waitFor(() => expect(document.activeElement).toBe(within(d).getByRole("button", { name: "删除案件" })));

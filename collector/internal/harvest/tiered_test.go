@@ -14,6 +14,7 @@ import (
 
 	"github.com/hakupao/worklog/collector/internal/api"
 	"github.com/hakupao/worklog/collector/internal/py/pyjson"
+	"github.com/hakupao/worklog/collector/internal/rt"
 	"github.com/hakupao/worklog/collector/internal/session"
 	"github.com/hakupao/worklog/collector/internal/testkit"
 )
@@ -1680,5 +1681,50 @@ func TestNoneAndExcludedFilesAreSkippedUntilTheyChange(t *testing.T) {
 	// A rescan reads both again.
 	if r := f.tieredWith(st, stubSummarizer, true, nil); r.Parsed != 2 {
 		t.Fatalf("rescan: %+v", r)
+	}
+}
+
+// launchd starts a run a few ms either side of the quarter hour, so an hour-old summary can read 3599.996 s and slip a
+// whole slot (step_06_observation.md, S1 bullet 2). The clocks allow clockSlack; a minute early still waits.
+func TestClocksTolerateLaunchJitter(t *testing.T) {
+	const at = 1_000_000.0
+	e := SummaryEntry{At: at, Tried: at}
+	if !r3Due(e, nil, at+3600-0.004) {
+		t.Fatal("R3 missed an hour-old summary by 4 ms")
+	}
+	if r3Due(e, nil, at+3600-60) {
+		t.Fatal("R3 fired a minute early")
+	}
+	last := at
+	if !r3Due(SummaryEntry{At: at}, &last, at+gapMinutes*60-0.5) {
+		t.Fatal("stop clock missed by 0.5 s")
+	}
+	if r3Due(SummaryEntry{At: at}, &last, at+gapMinutes*60-60) {
+		t.Fatal("stop clock fired a minute early")
+	}
+	for tries := 1; tries <= 5; tries++ {
+		b := Backoff(tries).Seconds()
+		e := SummaryEntry{Tried: at, Tries: tries}
+		if !allowed(e, at+b-0.6) || allowed(e, at+b-60) {
+			t.Fatalf("tries %d: backoff %v s not jitter-tolerant or a minute early allowed", tries, b)
+		}
+	}
+}
+
+// Every default root has a parser in both registries: an agent missing from filtered is silently
+// skipped by the scheduled (tiered) harvest while a manual harvest still collects it.
+func TestEveryDefaultAgentIsInBothRegistries(t *testing.T) {
+	var agents []string
+	for _, r := range defaultRoots(&rt.Env{Home: "/h"}) {
+		agents = append(agents, r.Agent)
+		if parsers[r.Agent] == nil || filtered[r.Agent] == nil {
+			t.Errorf("%s: parsers %v, filtered %v", r.Agent, parsers[r.Agent] != nil, filtered[r.Agent] != nil)
+		}
+	}
+	if want := []string{"claude-code", "codex", "antigravity"}; !slices.Equal(agents, want) {
+		t.Fatalf("default agents %v, want %v", agents, want)
+	}
+	if len(parsers) != len(agents) || len(filtered) != len(agents) {
+		t.Fatalf("parsers %d, filtered %d, defaults %d", len(parsers), len(filtered), len(agents))
 	}
 }

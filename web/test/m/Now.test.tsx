@@ -57,7 +57,7 @@ describe("此刻 (phone)", () => {
     rows.forEach((r) => expect(r.querySelectorAll("svg.m-dots")).toHaveLength(1));
     expect(screen.getByText("本周案件").closest(".m-cap")).toHaveTextContent("7.7h");   // the week's wall minutes from the timeline: 150 + 312
     const fetched = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/dashboard"));
-    expect(fetched[0]).toBe("/api/dashboard?from=2026-09-28&to=2026-10-04");
+    expect(fetched[0]).toBe("/api/dashboard?from=2026-09-27&to=2026-10-03");   // this Sunday-first week
   });
   it("采集: one row per machine with 24 dots and the last run time; stale is orange", async () => {
     serve(scenarioInput("day"));

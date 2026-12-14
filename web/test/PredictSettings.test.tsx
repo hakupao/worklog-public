@@ -4,6 +4,7 @@ import { move, PredictSettings, reweigh, rulesByWeight } from "../src/pages/sett
 import { DEFAULT_PREFS } from "../src/prefs/defaults";
 import { RULE_IDS, type Prefs } from "../src/prefs/types";
 import { V2Context } from "../src/ui/context";
+import { pickOption } from "./helpers";
 
 function renderIt(prefs: Prefs = DEFAULT_PREFS) {
   let cur = prefs;
@@ -34,7 +35,7 @@ describe("PredictSettings", () => {
     const s = renderIt();
     fireEvent.click(within(row("plan.stale")).getByRole("checkbox"));
     expect(s.get().rules["plan.stale"].on).toBe(false);
-    fireEvent.change(within(row("task.waiting")).getByRole("combobox", { name: "模式" }), { target: { value: "all" } });
+    pickOption(within(row("task.waiting")).getByRole("combobox", { name: "模式" }), "全天");
     expect(s.get().rules["task.waiting"].mode).toBe("all");
   });
   it("↓ moves a rule down and the weights follow the new order; the first row cannot go up", () => {

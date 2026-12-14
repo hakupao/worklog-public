@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, resetDb } from "./helpers";
-import { addDays, isoWeekOf, jstNow } from "../src/jst";
+import { addDays, weekOf, jstNow } from "../src/jst";
 
 const post = (body: unknown) => api("/api/plan-items", { method: "POST", body: JSON.stringify(body) });
 const patch = (id: string, body: unknown) => api(`/api/plan-items/${id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -10,6 +10,17 @@ const task = async (title = "案件") =>
 
 describe("/api/plan-items", () => {
   beforeEach(resetDb);
+  afterEach(() => vi.useRealTimers());
+
+  it("on a Sunday the week item is already next week's key (Sunday-first), and the old week is stale", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-25T03:00:00Z"));   // Sun 2026-10-25 12:00 JST
+    const created = (await (await post({ horizon: "week", text: "日曜" })).json()) as any;
+    expect(created.week).toBe("2026-W44");
+    expect(created.stale).toBe(false);
+    const r = (await (await patch(created.id, { updated_at: created.updated_at, week: "2026-W43" })).json()) as any;
+    expect(r.stale).toBe(true);
+  });
 
   it("creates an item in each horizon; week items carry the current ISO week", async () => {
     for (const horizon of ["daily", "week", "near", "far"]) {
@@ -19,7 +30,7 @@ describe("/api/plan-items", () => {
     const items = await list();
     expect(items.map((i) => i.horizon).sort()).toEqual(["daily", "far", "near", "week"]);
     const week = items.find((i) => i.horizon === "week");
-    expect(week.week).toBe(isoWeekOf(jstNow().date));
+    expect(week.week).toBe(weekOf(jstNow().date));
     expect(items.find((i) => i.horizon === "daily").week).toBeNull();
     expect(week.id).toMatch(/^P\d{8}-\d{6}-[0-9a-f]{8}$/);
   });
@@ -61,14 +72,14 @@ describe("/api/plan-items", () => {
     const created = (await (await post({ horizon: "week", text: "先週の" })).json()) as any;
     const r = await patch(created.id, { updated_at: created.updated_at, week: "2020-W01" });
     expect(((await r.json()) as any).stale).toBe(true);
-    const back = (await (await patch(created.id, { updated_at: ((await list())[0]).updated_at, week: isoWeekOf(jstNow().date) })).json()) as any;
+    const back = (await (await patch(created.id, { updated_at: ((await list())[0]).updated_at, week: weekOf(jstNow().date) })).json()) as any;
     expect(back.stale).toBe(false);
   });
 
   it("moving horizons sets/clears week; finishing sets done_at; closed lists done and dropped", async () => {
     const a = (await (await post({ horizon: "near", text: "a" })).json()) as any;
     const toWeek = (await (await patch(a.id, { updated_at: a.updated_at, horizon: "week" })).json()) as any;
-    expect(toWeek.week).toBe(isoWeekOf(jstNow().date));
+    expect(toWeek.week).toBe(weekOf(jstNow().date));
     const toFar = (await (await patch(a.id, { updated_at: toWeek.updated_at, horizon: "far" })).json()) as any;
     expect(toFar.week).toBeNull();
     const done = (await (await patch(a.id, { updated_at: toFar.updated_at, status: "done" })).json()) as any;

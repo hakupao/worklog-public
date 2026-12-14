@@ -19,6 +19,7 @@ import { pct } from "../viz/fmt";
 import { tv } from "../viz/strings";
 import { deriveSunburst, drawSunOmote, drawSunUra, NO_REQ, SUN_HEIGHT, sunAt, UNLINKED, type Sunburst as Sb, type SunGeom, type SunMach, type SunTask } from "../viz/sunburst";
 import { TipBadge, useViewHover } from "./DayParts";
+import { TipK } from "../../../ui/Tip";
 
 const reqName = (lang: Lang, r: string) => (r === UNLINKED ? t(lang, "tl.unlinked") : r === NO_REQ ? tv(lang, "sun.noreq") : r);
 
@@ -60,7 +61,7 @@ function SunChart({ sb }: { sb: Sb }) {
   const geom = useRef<SunGeom | null>(null);
   const ref = useCanvas((x, w, h, offX, offY) => {
     geom.current = world === "omote" ? drawSunOmote(x, sb, hover, { w, h }, bodyFont, hours(sb.total)) : drawSunUra(x, sb, hover, { w, h, offX, offY }, glyphOf(lang));
-  }, [sb, hover, world, lang, tick], cv);
+  }, [sb, hover, world, lang, tick], cv, { dataDeps: [sb] });
   useEffect(() => { setTip(null); }, [sb, setTip]);
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), g = geom.current, at = g ? sunAt(g, sb, e.clientX - r.left, e.clientY - r.top) : null;
@@ -69,7 +70,7 @@ function SunChart({ sb }: { sb: Sb }) {
     if (at.ring === 0) {
       const z = sb.rings[0][at.i];
       setHoverTask(null);
-      setTip({ x: e.clientX, y: e.clientY, body: <><div className="h"><span lang={z.req === UNLINKED || z.req === NO_REQ ? undefined : "ja"}>{reqName(lang, z.req)}</span></div><div className="m">{p(z.v)}</div></> });
+      setTip({ x: e.clientX, y: e.clientY, body: <><div className="h"><span lang={z.req === UNLINKED || z.req === NO_REQ ? undefined : "ja"}>{reqName(lang, z.req)}</span></div><TipK>{p(z.v)}</TipK></> });
       return;
     }
     const z: SunTask | SunMach = at.ring === 1 ? sb.rings[1][at.i] : sb.rings[2][at.i];
@@ -81,7 +82,7 @@ function SunChart({ sb }: { sb: Sb }) {
             <TipBadge id={z.task || null} />
             <span>{z.task ? tasks.get(z.task)?.title ?? z.task : t(lang, "tl.unlinked")}</span>
           </div>
-          <div className="m">{"machine" in z ? `${z.machine} · ` : ""}{p(z.v)}</div>
+          <TipK>{"machine" in z ? `${z.machine} · ` : ""}{p(z.v)}</TipK>
           <div className="s"><span lang={z.req === UNLINKED || z.req === NO_REQ ? undefined : "ja"}>{reqName(lang, z.req)}</span></div>
         </>
       ),

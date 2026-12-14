@@ -6,8 +6,9 @@ import { ScenePlate } from "../src/pages/now/ScenePlate";
 import { applyWorld } from "../src/world/store";
 import { V2TestProvider } from "./helpers";
 
-const H = vi.hoisted(() => ({ load: vi.fn() }));
+const H = vi.hoisted(() => ({ load: vi.fn(), busy: false }));
 vi.mock("../src/scene/load", () => ({ loadScenes: H.load }));
+vi.mock("../src/world/transitions", async (orig) => ({ ...(await orig<typeof import("../src/world/transitions")>()), isWorldBusy: () => H.busy }));
 
 const def = (id: string, fig: number, period: SceneDef["period"], zh: string, still?: number): SceneDef => ({
   id, fig, period, cap: { zh, ja: `${zh}(ja)`, en: `${id} (en)` },
@@ -53,6 +54,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  H.busy = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "hidden");
@@ -67,6 +69,18 @@ function mount(opts: { prefs?: Partial<Prefs>; setPrefs?: (u: (p: Prefs) => Pref
 }
 
 describe("<ScenePlate>", () => {
+  it("a world change crossfades over 300ms, but not while a world transition carries the plate (§7)", async () => {
+    const { container } = mount();
+    await step(50);
+    const ghost = container.querySelector<HTMLCanvasElement>("canvas.ghost")!;
+    H.busy = true;
+    act(() => applyWorld("omote"));
+    expect(ghost.style.transition).toBe("");
+    expect(mod.drawScene.mock.lastCall![2]).toBe("omote");   // it still repaints in the new world at once
+    H.busy = false;
+    act(() => applyWorld("ura"));
+    expect(ghost.style.transition).toBe("opacity 300ms ease-out");
+  });
   it("captions the plate on one LED row: Fig. n — zh cap · 日没 17:00 · 夜 +1:45", async () => {
     const { container } = mount();
     await step(50);
@@ -210,5 +224,33 @@ describe("<ScenePlate>", () => {
     expect(capText(container)).toContain("Fig. ");
     expect(mod.drawScene).toHaveBeenCalled();
     expect(err).not.toHaveBeenCalled();
+  });
+});
+
+describe("<ScenePlate> first frame (motion §9)", () => {
+  let fades: { el: Element; kf: Keyframe[]; o: KeyframeAnimationOptions }[] = [];
+  beforeEach(() => {
+    fades = [];
+    (Element.prototype as unknown as { animate: unknown }).animate = vi.fn(function (this: Element, kf: Keyframe[], o: KeyframeAnimationOptions) {
+      fades.push({ el: this, kf, o });
+      return { finished: new Promise<void>(() => {}), cancel() {} };
+    });
+  });
+  afterEach(() => { delete (Element.prototype as unknown as { animate?: unknown }).animate; });
+  it("the plate's first paint fades in over base; later paints (turns, a world change) do not", async () => {
+    const { container } = mount();
+    await step(50);
+    const live = container.querySelector("canvas.scn:not(.ghost)");
+    expect(fades.filter((f) => f.el === live)).toEqual([expect.objectContaining({ kf: [{ opacity: 0 }, { opacity: 1 }], o: expect.objectContaining({ duration: 260 }) })]);
+    act(() => applyWorld("omote"));
+    await step(25_000);
+    expect(fades.filter((f) => f.el === live)).toHaveLength(1);
+    act(() => applyWorld("ura"));
+  });
+  it("reduced motion: the first frame appears at once", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
+    mount();
+    await step(50);
+    expect(fades).toHaveLength(0);
   });
 });

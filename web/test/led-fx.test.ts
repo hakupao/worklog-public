@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dot } from "../src/led/board";
-import { flickerLevel, fxDuration, pairDots } from "../src/led/fx";
+import { FX, flickerLevel, fxDuration, pairDots } from "../src/led/fx";
 
 // Keep jsdom's canvas "Not implemented" noise off stderr should anything touch a context.
 beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); });
@@ -44,11 +44,10 @@ describe("fxDuration", () => {
   const b = { prev: { w: 3, nk: 2 }, cur: { w: 3, nk: 5 }, gd: 1234 } as never;
   it("per effect", () => {
     expect(fxDuration("morph", b)).toBe(1000);
-    expect(fxDuration("decode", b)).toBe(1100);
     expect(fxDuration("flicker", b)).toBe(1150);
-    expect(fxDuration("flap", b)).toBe(460 + 5 * 34);
-    expect(fxDuration("scan", b)).toBe(1234);
-    expect(fxDuration("ripple", b)).toBe(1234);
+  });
+  it("only flicker and morph are board effects of their own (roll is the board's default)", () => {
+    expect(Object.keys(FX).sort()).toEqual(["flicker", "morph"]);
   });
   it("flicker from a blank board is shorter", () => {
     expect(fxDuration("flicker", { prev: { w: 0, nk: 0 }, cur: { w: 3, nk: 1 }, gd: 0 } as never)).toBe(760);

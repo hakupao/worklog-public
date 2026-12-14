@@ -17,6 +17,9 @@ import type { TaskRow, TasksLayout } from "./tasks/layout";
 import { ALL_STATUSES, useTk, type TkPatch, type TkState } from "./tasks/state";
 import { TaskDrawer } from "./tasks/TaskDrawer";
 import { useTasksData, type TasksData } from "./tasks/useTasksData";
+import { diagIdOf, withDiag } from "../diag/report";
+import { useLayoutFlip } from "../motion/flip";
+import { swapIntent } from "../motion/intent";
 
 const hours = (m: number | null) => (m === null ? "--" : (m / 60).toFixed(1));
 const HEADS = ["tk.h.st", "tk.h.code", "tk.h.recv", "tk.h.title", "tk.h.req", "tk.h.week", "tk.h.wh", "tk.h.tot", "tk.h.last"] as const;
@@ -48,7 +51,7 @@ export function TasksPage() {
         <TopLine st={st} data={data} set={set} onNew={() => setCreating(true)} newRef={newBtn} />
         {!L
           ? <div className="tk-wait">
-              <Led ui tier={2} fit text={t(lang, data.error ? "now.error" : "now.loading")} />
+              <Led ui tier={2} fit text={withDiag(t(lang, data.error ? "now.error" : "now.loading"), diagIdOf(data.error))} />
               {data.error !== null && <button type="button" className="key dim" onClick={data.refetch}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>}
             </div>
           : <Rows L={L} st={st} set={set} />}
@@ -58,11 +61,10 @@ export function TasksPage() {
         returnTo={() => (st.open ? document.querySelector<HTMLElement>(`.trow[data-id="${CSS.escape(st.open)}"]`) : null)}>
         {st.open && <TaskDrawer key={st.open} id={st.open} row={L?.rows.find((r) => r.task.id === st.open)} days={L?.days ?? []} live={data.week?.running ?? []} onClose={() => set({ open: null })} />}
       </Drawer>
-      {creating && (
-        <TaskForm
-          onCreated={(task) => { created.current = true; setCreating(false); toast.info(t(lang, "tk.created", { c: taskCode(task.id) })); set({ open: task.id }); }}
-          onCancel={() => setCreating(false)} />
-      )}
+      {/* kept mounted: closing plays the window's exit */}
+      <TaskForm open={creating}
+        onCreated={(task) => { created.current = true; setCreating(false); toast.info(t(lang, "tk.created", { c: taskCode(task.id) })); set({ open: task.id }); }}
+        onCancel={() => setCreating(false)} />
     </div>
   );
 }
@@ -72,7 +74,8 @@ function TopLine({ st, data, set, onNew, newRef }: { st: TkState; data: TasksDat
   const L = data.layout, days = L?.days ?? [];
   const toggle = (s: TaskStatus) => {
     const next = st.statuses.includes(s) ? st.statuses.filter((x) => x !== s) : [...st.statuses, s];
-    if (next.length) set({ statuses: next });      // at least one stays on: an empty filter means nothing
+    // at least one stays on: an empty filter means nothing. A swap intent (§8) that fetches nothing: armed at once
+    if (next.length) { swapIntent(0).arm(); set({ statuses: next }); }
   };
   const all = st.statuses.length === ALL_STATUSES.length;
   return (
@@ -89,7 +92,7 @@ function TopLine({ st, data, set, onNew, newRef }: { st: TkState; data: TasksDat
           );
         })}
         <span className="vk" />
-        <button type="button" className={`key ${all ? "on" : "off"}`} aria-pressed={all} onClick={() => set({ statuses: ALL_STATUSES })}>
+        <button type="button" className={`key ${all ? "on" : "off"}`} aria-pressed={all} onClick={() => { swapIntent(0).arm(); set({ statuses: ALL_STATUSES }); }}>
           <Led ui tier={1} fit text={t(lang, "tk.all")} />
         </button>
       </div>
@@ -107,12 +110,14 @@ function Rows({ L, st, set }: { L: TasksLayout; st: TkState; set: (p: TkPatch) =
   const weekMin = shown.reduce((n, r) => n + r.week, 0);
   // the strips share one scale, over the rows shown: a filtered-out task's big day must not flatten the rest
   const dayMax = Math.max(0, ...shown.flatMap((r) => r.perDay));
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutFlip(list, [shown.map((r) => r.task.id).join()]);           // §8: the filter's adds and drops
   return (
     <>
       <div className="heads" aria-hidden="true">
         {HEADS.map((k, i) => <span key={k} className={i >= 6 ? "r" : undefined}><Led ui tier={3} fit text={t(lang, k)} /></span>)}
       </div>
-      <div role="list" className="rows">
+      <div ref={list} role="list" className="rows">
         {shown.length === 0
           ? <div role="listitem" className="trow empty"><Led ui tier={3} fit text={t(lang, L.rows.length ? "tk.empty" : "tk.none")} /></div>
           : shown.map((r) => <Row key={r.task.id} r={r} L={L} dayMax={dayMax} sel={st.open === r.task.id} onOpen={() => set({ open: r.task.id })} />)}

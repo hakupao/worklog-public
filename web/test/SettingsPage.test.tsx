@@ -13,7 +13,7 @@ function renderPage(prefs: Prefs = DEFAULT_PREFS) {
   render(<V2Context.Provider value={{ prefs, lang: prefs.lang, setPrefs, resetPrefs, setLang }}><SettingsPage /></V2Context.Provider>);
   return { setPrefs, resetPrefs, setLang, get: () => cur };
 }
-// The back- and front-world groups share item names (打开 / 切换页面 …): i picks the occurrence.
+// i picks the occurrence when a name appears more than once.
 const item = (name: string, i = 0) => screen.getAllByText(name)[i].closest(".it") as HTMLElement;
 
 vi.mock("../src/world/transitions", async (orig) => ({ ...(await orig<object>()), toggleWorld: vi.fn(async () => {}) }));
@@ -21,33 +21,49 @@ beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockRetur
 afterEach(() => { window.location.hash = ""; });
 
 describe("SettingsPage", () => {
-  it("shows the current choice pressed for each trigger", () => {
+  it("shows the current speed pressed", () => {
     renderPage();
-    expect(within(item("打开 / 切换页面")).getByRole("button", { name: "全暗启辉" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(item("速度")).getByRole("button", { name: "1×" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("picking a back-world effect writes fx.<trigger>", () => {
+  it("shows only speed, world switch and the motion switch in the 动效 group", () => {
     const s = renderPage();
-    fireEvent.click(within(item("切换语言")).getAllByRole("button", { name: "逐字滚动" })[0]);
-    expect(s.get().fx.lang).toBe("flap");
-    expect(s.get().fx.load).toBe(DEFAULT_PREFS.fx.load);
+    expect(screen.queryByText("打开 / 切换页面")).toBeNull();
+    expect(screen.queryByText("切换语言")).toBeNull();
+    const hs = screen.getAllByRole("heading").map((h) => h.textContent);
+    expect(hs.slice(0, 4)).toEqual(["语言", "底部菜单", "动效", "表世界"]);
+    const motion = screen.getByRole("heading", { name: "动效" }), front = screen.getByRole("heading", { name: "表世界" });
+    const names = [...document.querySelectorAll(".it")].filter((el) =>
+      motion.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && front.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)
+      .map((el) => el.querySelector(".nmx b")?.textContent);
+    expect(names).toEqual(["速度", "表 ⇄ 里 切换", "动效开关"]);
+    const g = item("动效开关");
+    expect(within(g).getByRole("button", { name: "开" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(g).getByRole("button", { name: "关" }));
+    expect(s.get().anim).toBe("off");
   });
 
-  it("front-world effects write ofx.<trigger> and offer only that trigger's list", () => {
-    const s = renderPage();
-    const load = item("打开 / 切换页面", 1);
-    expect(within(load).queryByRole("button", { name: "上推替换" })).toBeNull();
-    fireEvent.click(within(load).getByRole("button", { name: "打字机" }));
-    expect(s.get().ofx.load).toBe("type");
+  it("keeps fx / ofx in the saved prefs untouched", () => {
+    const stored = { ...DEFAULT_PREFS, fx: { load: "scan", lang: "flap", data: "none" }, ofx: { load: "fade", lang: "roll", data: "slide" } } as Prefs;
+    const s = renderPage(stored);
+    fireEvent.click(within(item("速度")).getByRole("button", { name: "0.5×" }));
+    expect([s.get().fx, s.get().ofx]).toEqual([stored.fx, stored.ofx]);
   });
 
   it("speed, world switch and font", () => {
     const s = renderPage();
     fireEvent.click(within(item("速度")).getByRole("button", { name: "0.5×" }));
-    fireEvent.click(within(item("表 ⇄ 里 切换")).getByRole("button", { name: "翻面" }));
+    fireEvent.click(within(item("表 ⇄ 里 切换")).getByRole("button", { name: "墨聚合" }));
     fireEvent.click(within(item("表世界字体")).getByRole("button", { name: /Geist/ }));
-    expect([s.get().speed, s.get().worldFx, s.get().omote.font]).toEqual([0.5, "flip", "geist"]);
+    expect([s.get().speed, s.get().worldFx, s.get().omote.font]).toEqual([0.5, "ink", "geist"]);
+  });
+
+  it("the world switch offers only 快扫 and 墨聚合, with the current one pressed", () => {
+    renderPage({ ...DEFAULT_PREFS, worldFx: "ink" });
+    const g = item("表 ⇄ 里 切换");
+    expect(within(g).getAllByRole("button", { pressed: undefined }).filter((b) => b.hasAttribute("aria-pressed")).map((b) => b.textContent)).toEqual(["快扫", "墨聚合"]);
+    expect(within(g).getByRole("button", { name: "墨聚合" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(g).getByRole("button", { name: "快扫" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("bottom menu: auto-hide by default, 常驻 writes dock: pin", () => {
@@ -88,7 +104,8 @@ describe("SettingsPage", () => {
 
   it("renders in Japanese", () => {
     renderPage({ ...DEFAULT_PREFS, lang: "ja" });
-    expect(screen.getAllByText("言語の切り替え")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "動き" })).toBeTruthy();
+    expect(screen.getByText("動きの切替")).toBeTruthy();
     expect(screen.getByRole("button", { name: "初期設定に戻す" })).toBeTruthy();
   });
 

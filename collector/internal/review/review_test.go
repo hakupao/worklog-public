@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -115,41 +116,64 @@ func newClient(t *testing.T, existing map[string]string, s string) *client {
 
 var now = time.Date(2026, 10, 13, 12, 0, 0, 0, jst)
 
-func TestPreviousWeekIsTheTokyoISOWeekBeforeThisOne(t *testing.T) {
+func TestPreviousWeekIsTheTokyoWeekBeforeThisOne(t *testing.T) {
 	for _, c := range []struct {
 		now            time.Time
-		week, mon, sun string
+		week, sun, sat string
 	}{
-		{time.Date(2026, 9, 29, 12, 0, 0, 0, jst), "2026-W39", "2026-09-21", "2026-09-27"},
-		// Monday 00:30 JST is still Sunday in UTC; Tokyo decides.
-		{time.Date(2026, 9, 27, 15, 30, 0, 0, time.UTC), "2026-W39", "2026-09-21", "2026-09-27"},
-		{time.Date(2027, 1, 5, 0, 0, 0, 0, jst), "2026-W53", "2026-12-28", "2027-01-03"},
+		{time.Date(2026, 11, 1, 0, 0, 0, 0, jst), "2026-W44", "2026-10-25", "2026-10-31"},
+		{time.Date(2026, 10, 31, 23, 59, 0, 0, jst), "2026-W43", "2026-10-18", "2026-10-24"},
+		// Sunday 00:30 JST is still Saturday in UTC; Tokyo decides.
+		{time.Date(2026, 10, 31, 15, 30, 0, 0, time.UTC), "2026-W44", "2026-10-25", "2026-10-31"},
+		{time.Date(2027, 1, 4, 0, 0, 0, 0, jst), "2026-W53", "2026-12-27", "2027-01-02"},
 	} {
-		w, m, s := PreviousWeek(c.now)
-		if w != c.week || m.String() != c.mon || s.String() != c.sun {
-			t.Errorf("%v: %s %s %s", c.now, w, m, s)
+		w, su, sa := PreviousWeek(c.now)
+		if w != c.week || su.String() != c.sun || sa.String() != c.sat {
+			t.Errorf("%v: %s %s %s", c.now, w, su, sa)
 		}
 	}
 }
 
 func TestWeekBoundsRoundTrips(t *testing.T) {
-	m, s, err := WeekBounds("2026-W39")
-	if err != nil || m.String() != "2026-09-21" || s.String() != "2026-09-27" {
-		t.Fatalf("%s %s %v", m, s, err)
+	su, sa, err := WeekBounds("2026-W39")
+	if err != nil || su.String() != "2026-09-20" || sa.String() != "2026-09-26" {
+		t.Fatalf("%s %s %v", su, sa, err)
 	}
-	m, _, err = WeekBounds("2026-W53")
-	if err != nil || m.String() != "2026-12-28" {
-		t.Fatalf("W53: %s %v", m, err)
+	su, sa, err = WeekBounds("2026-W53")
+	if err != nil || su.String() != "2026-12-27" || sa.String() != "2027-01-02" {
+		t.Fatalf("W53: %s %s %v", su, sa, err)
 	}
-	m, _, err = WeekBounds("02027-W1")
-	if err != nil || m.String() != "2027-01-04" {
-		t.Fatalf("leading zero / one digit: %s %v", m, err)
+	if _, _, err = WeekBounds("2025-W53"); err == nil || err.Error() != "Invalid week: 53" {
+		t.Fatalf("2025-W53: %v", err)
+	}
+	su, _, err = WeekBounds("02027-W1")
+	if err != nil || su.String() != "2027-01-03" {
+		t.Fatalf("leading zero / one digit: %s %v", su, err)
 	}
 	// fromisocalendar's range checks, and D6: only ASCII digits around "-W".
 	for _, bad := range []string{"2027-W53", "2026-W00", "2026-W54", "0000-W01", "10000-W01", "2026W39", "2026-W39-1",
 		"2026-W-1", "+2026-W39", " 2026-W39", "２０２６-W39", "2026-Wx", "", "-W"} {
 		if _, _, err := WeekBounds(bad); err == nil {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// Every row of the shared truth table (server/test/fixtures/sunday-weeks.json): its week runs
+// from its Sunday to its Saturday.
+func TestWeekBoundsMatchTheSharedFixture(t *testing.T) {
+	raw, err := os.ReadFile("../../../server/test/fixtures/sunday-weeks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ Week, Sunday, Saturday string }
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
+		t.Fatal(err, len(rows))
+	}
+	for _, r := range rows {
+		su, sa, err := WeekBounds(r.Week)
+		if err != nil || su.String() != r.Sunday || sa.String() != r.Saturday {
+			t.Errorf("WeekBounds(%s) = %s %s %v, want %s %s", r.Week, su, sa, err, r.Sunday, r.Saturday)
 		}
 	}
 }
@@ -259,7 +283,7 @@ func heat(cells map[[2]int]int) string {
 
 func TestDigestLabelsHoursWeekdaysAndDatesAndDropsTheMatrix(t *testing.T) {
 	rhythm := obj(t, `{"heatmap": `+heat(map[[2]int]int{{4, 9}: 100, {4, 10}: 200, {4, 11}: 50, {6, 23}: 150})+`, "late_night_share": 0.3}`)
-	out := DigestRhythm(rhythm, day(t, "2026-09-21"))
+	out := DigestRhythm(rhythm, day(t, "2026-09-20"))
 	if _, has := out.Get("heatmap"); has || at(out, "late_night_share") != pyjson.Float(0.3) {
 		t.Fatalf("%s", pyjson.Compact(out))
 	}
@@ -285,7 +309,7 @@ func TestDigestLabelsHoursWeekdaysAndDatesAndDropsTheMatrix(t *testing.T) {
 	}
 	for date, want := range map[string]string{
 		"2026-09-25": `{"date": "2026-09-25", "weekday": "周五", "session_minutes": 350, "work_ranges": ["09:00-12:00"]}`,
-		"2026-09-27": `{"date": "2026-09-27", "weekday": "周日", "session_minutes": 150, "work_ranges": ["23:00-24:00"]}`,
+		"2026-09-20": `{"date": "2026-09-20", "weekday": "周日", "session_minutes": 150, "work_ranges": ["23:00-24:00"]}`,
 		"2026-09-21": `{"date": "2026-09-21", "weekday": "周一", "session_minutes": 0, "work_ranges": []}`,
 	} {
 		if !pyjson.Equal(by[date], obj(t, want)) {
@@ -297,23 +321,39 @@ func TestDigestLabelsHoursWeekdaysAndDatesAndDropsTheMatrix(t *testing.T) {
 	}
 }
 
+// by_day runs Sunday first: entry 0 is heatmap row 6 (the server's rows stay Monday = 0) dated the
+// Sunday, entry 1 is row 0, the Monday.
+func TestDigestByDayRunsSundayFirst(t *testing.T) {
+	out := DigestRhythm(obj(t, `{"heatmap": `+heat(map[[2]int]int{{6, 10}: 30})+`}`), day(t, "2026-10-25"))
+	by := at(at(out, "time_of_day").(*pyjson.Object), "by_day").([]pyjson.Value)
+	if want := `{"date": "2026-10-25", "weekday": "周日", "session_minutes": 30, "work_ranges": ["10:00-11:00"]}`; !pyjson.Equal(by[0], obj(t, want)) {
+		t.Errorf("by_day[0] %s", pyjson.Compact(by[0]))
+	}
+	if d1 := by[1].(*pyjson.Object); at(d1, "weekday") != "周一" || at(d1, "date") != "2026-10-26" {
+		t.Errorf("by_day[1] %s", pyjson.Compact(d1))
+	}
+	if d6 := by[6].(*pyjson.Object); at(d6, "weekday") != "周六" || at(d6, "date") != "2026-10-31" {
+		t.Errorf("by_day[6] %s", pyjson.Compact(d6))
+	}
+}
+
 func TestDigestWorkRangesMergeConsecutiveHoursOnly(t *testing.T) {
-	out := DigestRhythm(obj(t, `{"heatmap": `+heat(map[[2]int]int{{0, 1}: 5, {0, 2}: 9, {0, 5}: 1, {0, 23}: 3})+`}`), day(t, "2026-09-21"))
-	d0 := at(at(out, "time_of_day").(*pyjson.Object), "by_day").([]pyjson.Value)[0].(*pyjson.Object)
-	if got := string(pyjson.Compact(at(d0, "work_ranges"))); got != `["01:00-03:00","05:00-06:00","23:00-24:00"]` {
+	out := DigestRhythm(obj(t, `{"heatmap": `+heat(map[[2]int]int{{0, 1}: 5, {0, 2}: 9, {0, 5}: 1, {0, 23}: 3})+`}`), day(t, "2026-09-20"))
+	mon := at(at(out, "time_of_day").(*pyjson.Object), "by_day").([]pyjson.Value)[1].(*pyjson.Object) // row 0
+	if got := string(pyjson.Compact(at(mon, "work_ranges"))); got != `["01:00-03:00","05:00-06:00","23:00-24:00"]` {
 		t.Fatal(got)
 	}
 }
 
 func TestDigestSurvivesAMissingOrMalformedHeatmap(t *testing.T) {
-	mon := day(t, "2026-09-21")
-	if got := DigestRhythm(obj(t, `{"late_night_share": 0.1}`), mon); string(pyjson.Compact(got)) != `{"late_night_share":0.1}` {
+	sun := day(t, "2026-09-20")
+	if got := DigestRhythm(obj(t, `{"late_night_share": 0.1}`), sun); string(pyjson.Compact(got)) != `{"late_night_share":0.1}` {
 		t.Error(string(pyjson.Compact(got)))
 	}
-	if got := DigestRhythm(obj(t, `{"heatmap": [[1, 2]], "x": 1}`), mon); string(pyjson.Compact(got)) != `{"x":1}` {
+	if got := DigestRhythm(obj(t, `{"heatmap": [[1, 2]], "x": 1}`), sun); string(pyjson.Compact(got)) != `{"x":1}` {
 		t.Error(string(pyjson.Compact(got)))
 	}
-	empty := DigestRhythm(obj(t, `{"heatmap": `+heat(nil)+`}`), mon)
+	empty := DigestRhythm(obj(t, `{"heatmap": `+heat(nil)+`}`), sun)
 	if p := at(at(empty, "time_of_day").(*pyjson.Object), "peak_hours").([]pyjson.Value); len(p) != 0 {
 		t.Error(p)
 	}
@@ -391,7 +431,7 @@ func TestDigestRhythmGolden(t *testing.T) {
 		name := at(c, "name").(string)
 		in := at(c, "rhythm").(*pyjson.Object)
 		before := string(pyjson.Compact(in))
-		out := DigestRhythm(in, day(t, at(c, "monday").(string)))
+		out := DigestRhythm(in, day(t, at(c, "sunday").(string)))
 		if got := string(pyjson.Dumps(out, pyjson.Indented(1))); got != at(c, "out_text").(string) {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, at(c, "out_text"))
 		}

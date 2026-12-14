@@ -5,7 +5,7 @@
 # worklog
 
 **A work log that writes itself.**<br>
-Claude Code and Codex sessions are collected in the background, matched to the tasks you are working on,
+Claude Code, Codex and Antigravity sessions are collected in the background, matched to the tasks you are working on,
 and turned into a weekly report in Japanese, Chinese and English.
 
 <a href="https://hakupao.github.io/worklog-public/"><img src="https://img.shields.io/badge/%E2%96%B6%20Live%20demo-open%20in%20your%20browser-E8A33D?style=for-the-badge" alt="Live demo"></a>
@@ -95,7 +95,8 @@ Every screen also comes in 中文 and 日本語, including the data: titles, dig
 
 ## What it does
 
-- **Collects sessions.** `wl harvest` reads Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`) logs
+- **Collects sessions.** `wl harvest` reads Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
+  Antigravity CLI (`~/.gemini/antigravity-cli/conversations`) logs
   and sends one record per session: active time, files written, token usage, API-equivalent cost (from a price table
   in `config.toml`) and a short summary written by `claude -p`.
 - **Links sessions to tasks.** Each session is matched to a task by its working directory (`[projects]` in
@@ -118,7 +119,7 @@ Every screen also comes in 中文 and 日本語, including the data: titles, dig
 ```mermaid
 flowchart LR
   subgraph M["each machine"]
-    S["launchd / Task Scheduler"] --> H["wl harvest<br/>reads ~/.claude, ~/.codex<br/>summarizes with claude -p"]
+    S["launchd / Task Scheduler"] --> H["wl harvest<br/>reads ~/.claude, ~/.codex, ~/.gemini<br/>summarizes with claude -p"]
     C["wl new · note · done · hold · ls<br/>(terminal or the /wl skill)"]
   end
   subgraph CF["Cloudflare"]
@@ -284,7 +285,7 @@ it after you move the repository or edit the template.
 | `wl done TASK_ID [--deliverable PATH]... [--hours H]` | Mark a task done. |
 | `wl hold TASK_ID` | Put a task on hold. |
 | `wl ls [--all]` | List open and on-hold tasks (`--all` includes done ones). |
-| `wl harvest [--tiered] [--since DAYS] [--claude-root PATH] [--codex-root PATH]` | Collect session logs and send them. `--since` defaults to 14 days. |
+| `wl harvest [--tiered] [--since DAYS] [--claude-root PATH] [--codex-root PATH] [--antigravity-root PATH]` | Collect session logs and send them. `--since` defaults to 14 days. |
 | `wl harvest --refresh-meta [--since DAYS]` | Only refresh files written, token usage and cost of sessions already sent. |
 | `wl review [--week YYYY-Www] [--force]` | Write the weekly AI review (default: last week). |
 | `wl plan judge [--date YYYY-MM-DD]` | Check a day plan against that day's sessions now (default: today). |

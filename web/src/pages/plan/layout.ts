@@ -1,6 +1,7 @@
 import type { DayPlan, DayPlanItem, DayStatus, Horizon, PlanItem } from "../../api/types";
 import type { SnapSession } from "../../predict/snapshot";
-import { addDays, weekdayOfDate } from "../../predict/time";
+import { weekStartOf } from "../../lib/jst";
+import { addDays } from "../../predict/time";
 import type { Band, WeekLayout } from "../timeline/week";
 
 // The 计划 page (prototype page-plan.html): the day's 今日安排 rows, the AI 对账 week, and the four-horizon
@@ -51,10 +52,10 @@ export function dayRows(plan: DayPlan, band: Band | null | undefined): DayRow[] 
   });
 }
 
-/** Monday to Friday of a date's ISO week. */
+/** Monday to Friday of a date's Sunday-first week (on a Sunday: the Mon–Fri after it, spec §7). */
 export function weekdaysOf(date: string): string[] {
-  const mon = addDays(date, 1 - weekdayOfDate(date));
-  return [0, 1, 2, 3, 4].map((i) => addDays(mon, i));
+  const sun = weekStartOf(date);
+  return [1, 2, 3, 4, 5].map((i) => addDays(sun, i));
 }
 
 /** The AI 对账 bars: per weekday the share of that day's items that ended done (0 when not started, empty or

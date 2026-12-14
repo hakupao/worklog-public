@@ -30,6 +30,51 @@ describe("staticFonts", () => {
     expect(await staticFonts("<html>no link</html>", vi.fn() as any)).toBe("<html>no link</html>");
   });
 
+  it("embeds every font file as a data: URL, so the page itself needs no network", async () => {
+    const f = vi.fn(async (u: RequestInfo | URL) => String(u).includes("gstatic")
+      ? new Response(new Uint8Array([1, 2, 3]), { status: 200 }) : new Response(CSS, { status: 200 }));
+    const out = await staticFonts(HTML, f as unknown as typeof fetch);
+    expect(out).toContain("url(data:font/woff;base64,AQID) format('woff')");
+    expect(out).not.toContain("https://");
+  });
+
+  it("tries a font file twice, then leaves that one URL for the page and reports it", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    let tries = 0;
+    const once = vi.fn(async (u: RequestInfo | URL) => {
+      if (!String(u).includes("gstatic")) return new Response(CSS, { status: 200 });
+      return ++tries === 1 ? new Response("no", { status: 503 }) : new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    });
+    expect(await staticFonts(HTML, once as unknown as typeof fetch)).toContain("base64,AQID");
+    expect(tries).toBe(2);
+    const down = vi.fn(async (u: RequestInfo | URL) => {
+      if (!String(u).includes("gstatic")) return new Response(CSS, { status: 200 });
+      throw new Error("down");
+    });
+    const out = await staticFonts(HTML, down as unknown as typeof fetch);
+    expect(out).toContain("url(https://fonts.gstatic.com/l/font?kit=x)");
+    expect(String(err.mock.calls.at(-1)?.[0])).toContain("[pdf] font file");
+    err.mockRestore();
+  });
+
+  it("leaves a whole-font answer (over the size cap) as a URL instead of loading it into the Worker", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const f = vi.fn(async (u: RequestInfo | URL) => String(u).includes("gstatic")
+      ? new Response(new Uint8Array([1]), { status: 200, headers: { "Content-Length": String(8 * 1024 * 1024) } })
+      : new Response(CSS, { status: 200 }));
+    expect(await staticFonts(HTML, f as unknown as typeof fetch)).toContain("url(https://fonts.gstatic.com/l/font?kit=x)");
+    err.mockRestore();
+  });
+
+  it("stops embedding once the page's fonts pass the total cap", async () => {
+    const two = `${CSS}${CSS.replace("kit=x", "kit=y")}${CSS.replace("kit=x", "kit=z")}`;
+    const f = vi.fn(async (u: RequestInfo | URL) => String(u).includes("gstatic")
+      ? new Response(new Uint8Array(900 * 1024), { status: 200 }) : new Response(two, { status: 200 }));
+    const out = await staticFonts(HTML, f as unknown as typeof fetch);
+    expect(out.match(/data:font/g)).toHaveLength(2);
+    expect(out).toContain("kit=z");
+  });
+
   it("ignores script / style contents and \\r\\n\\t, keeps U+0020 and U+2009 (R13), and sends each character once (plus the clamp ellipsis)", async () => {
     const html = HTML.replace("<p>週報 ATLAS&amp;co</p>", "<style>.zzq{color:red}</style><script>var qxw=1</script><p>週報\u2009報 aa\r\n\t</p>");
     const f = ok();

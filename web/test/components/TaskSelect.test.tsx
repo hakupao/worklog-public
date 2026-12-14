@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "../../src/api/types";
 import { TaskSelect } from "../../src/components/TaskSelect";
 import * as jst from "../../src/lib/jst";
+import { listLabels, pickOption, V2TestProvider } from "../helpers";
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
@@ -43,6 +44,7 @@ function routedFetch(routes: Record<string, unknown>) {
 
 function renderSelect(props: Partial<ComponentProps<typeof TaskSelect>> = {}, tasks: Task[] = [openTask, holdTask]) {
   const fetchMock = routedFetch({
+    "GET /api/tasks/totals": [{ id: openTask.id, total_minutes: 150, last_date: null }],   // before its prefix
     "GET /api/tasks": tasks,
     "GET /api/requesters": ["田中", "鈴木"],
   });
@@ -58,6 +60,13 @@ function renderSelect(props: Partial<ComponentProps<typeof TaskSelect>> = {}, ta
   return { ...utils, onChange, onExit, fetchMock, qc };
 }
 
+/** the tasks have arrived (the popup lists them), then the popup is closed again */
+async function loaded(select: HTMLElement) {
+  await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+  fireEvent.click(select);
+  expect(select.getAttribute("aria-expanded")).toBe("false");
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -67,39 +76,53 @@ describe("TaskSelect", () => {
   it("lists open/hold tasks (id 标题) sorted by id descending, plus 未关联 and ＋ 新建案件…", async () => {
     renderSelect();
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    const labels = within(select)
-      .getAllByRole("option")
-      .map((o) => o.textContent);
-    expect(labels).toEqual(["未关联", "T20260910-02 対応B", "T20260901-01 対応A", "＋ 新建案件…"]);
+    await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+    expect(listLabels(select)).toEqual(["未关联", "T20260910-02 対応B", "T20260901-01 対応A", "＋ 新建案件…"]);
+  });
+
+  it("a task row's hint is its total hours (when the totals have it); the label stays the id + title", async () => {
+    renderSelect();
+    const select = await screen.findByRole("combobox", { name: "案件" });
+    await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+    const row = (label: string) => screen.getAllByRole("option").find((o) => o.querySelector(".t")?.textContent === label)!;
+    await waitFor(() => expect(row(`${openTask.id} ${openTask.title}`).querySelector(".n")?.textContent).toBe("2.5h"));
+    expect(row(`${holdTask.id} ${holdTask.title}`).querySelector(".n")).toBeNull();
+  });
+
+  it("label and the create row follow the interface language", async () => {
+    vi.stubGlobal("fetch", routedFetch({ "GET /api/tasks": [openTask] }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><V2TestProvider lang="en"><TaskSelect value={null} onChange={() => {}} /></V2TestProvider></QueryClientProvider>);
+    const select = await screen.findByRole("combobox", { name: "Task" });
+    expect((select as HTMLInputElement).value).toBe("Unlinked");
+    expect(listLabels(select)).toContain("+ New task…");
   });
 
   it("exclude: tasks already linked elsewhere are not offered again", async () => {
     renderSelect({ exclude: [holdTask.id], emptyLabel: "＋ 案件" });
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(2));
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["＋ 案件", "T20260901-01 対応A", "＋ 新建案件…"]);
+    await waitFor(() => expect(listLabels(select).length).toBeGreaterThan(2));
+    expect(listLabels(select)).toEqual(["＋ 案件", "T20260901-01 対応A", "＋ 新建案件…"]);
   });
 
   it("includes the currently-linked task even when its status is done (not open/hold)", async () => {
     renderSelect({ value: doneTask.id }, [openTask, holdTask, doneTask]);
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    expect(within(select).getByText(`${doneTask.id} ${doneTask.title}`)).toBeInTheDocument();
+    await loaded(select);
+    expect(listLabels(select)).toContain(`${doneTask.id} ${doneTask.title}`);
   });
 
   it("shows 未关联 selected when value is null", async () => {
     renderSelect({ value: null });
-    const select = (await screen.findByRole("combobox", { name: "案件" })) as HTMLSelectElement;
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    expect(select.value).toBe("");
+    const select = (await screen.findByRole("combobox", { name: "案件" })) as HTMLInputElement;
+    expect(select.value).toBe("未关联");
   });
 
   it("selecting 未关联 calls onChange(null), never onChange('')", async () => {
     const { onChange } = renderSelect({ value: openTask.id });
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    fireEvent.change(select, { target: { value: "" } });
+    await loaded(select);
+    pickOption(select, "未关联");
     expect(onChange).toHaveBeenCalledWith(null);
     expect(onChange).not.toHaveBeenCalledWith("");
   });
@@ -107,8 +130,8 @@ describe("TaskSelect", () => {
   it("selecting a task calls onChange(taskId)", async () => {
     const { onChange } = renderSelect();
     const select = await screen.findByRole("combobox", { name: "案件" });
-    await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-    fireEvent.change(select, { target: { value: holdTask.id } });
+    await loaded(select);
+    pickOption(select, `${holdTask.id} ${holdTask.title}`);
     expect(onChange).toHaveBeenCalledWith(holdTask.id);
   });
 
@@ -125,7 +148,7 @@ describe("TaskSelect", () => {
     it("Esc calls onExit, not onChange", async () => {
       const { onExit, onChange } = renderSelect({ value: openTask.id });
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
+      await loaded(select);
       fireEvent.keyDown(select, { key: "Escape" });
       expect(onExit).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();
@@ -134,16 +157,33 @@ describe("TaskSelect", () => {
     it("blurring the select (not into the dialog) calls onExit", async () => {
       const { onExit } = renderSelect();
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
+      await loaded(select);
       fireEvent.blur(select);
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 
-    it("the blur caused by opening the ＋ 新建案件… dialog does NOT call onExit", async () => {
+    it("Esc calls onExit and stops there: it never reaches the parent's keydown", async () => {
+      const parentKey = vi.fn();
+      vi.stubGlobal("fetch", routedFetch({ "GET /api/tasks": [openTask, holdTask] }));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const onExit = vi.fn();
+      render(
+        <QueryClientProvider client={qc}>
+          <div onKeyDown={(e) => parentKey(e.key)}><TaskSelect value={null} onChange={() => {}} onExit={onExit} /></div>
+        </QueryClientProvider>,
+      );
+      const select = await screen.findByRole("combobox", { name: "案件" });
+      await loaded(select);
+      fireEvent.keyDown(select, { key: "Escape" });
+      expect(onExit).toHaveBeenCalledTimes(1);
+      expect(parentKey).not.toHaveBeenCalled();
+    });
+
+    it("blur while TaskForm is open (the blur caused by opening it) does NOT call onExit", async () => {
       const { onExit } = renderSelect();
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: "__new__" } });
+      await loaded(select);
+      pickOption(select, "＋ 新建案件…");
       await screen.findByRole("dialog");
       fireEvent.blur(select); // the real browser sequence: opening the dialog blurs the select
       expect(onExit).not.toHaveBeenCalled();
@@ -152,8 +192,8 @@ describe("TaskSelect", () => {
     it("re-selecting the value that is already selected calls onExit, not onChange (nothing to send)", async () => {
       const { onChange, onExit } = renderSelect({ value: openTask.id });
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: openTask.id } });
+      await loaded(select);
+      pickOption(select, `${openTask.id} ${openTask.title}`);
       expect(onExit).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -161,21 +201,21 @@ describe("TaskSelect", () => {
     it("cancelling the ＋ 新建案件… dialog calls onExit", async () => {
       const { onExit } = renderSelect();
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: "__new__" } });
+      await loaded(select);
+      pickOption(select, "＋ 新建案件…");
       const dialog = await screen.findByRole("dialog");
       fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
       expect(onExit).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());   // after its exit frames
     });
 
-    it("accessibility: Tab from the last field in the dialog wraps to the first, and Shift+Tab from the first wraps to the last", async () => {
+    it("accessibility: Tab from the last control in the dialog wraps to the first (the head's [ESC]), and Shift+Tab from the first wraps to the last", async () => {
       renderSelect({ defaultProject: "worklog-web" });
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: "__new__" } });
+      await loaded(select);
+      pickOption(select, "＋ 新建案件…");
       const dialog = await screen.findByRole("dialog");
-      const requesterInput = within(dialog).getByLabelText("依頼元");
+      const requesterInput = within(dialog).getByRole("button", { name: /ESC/ });
       const createButton = within(dialog).getByRole("button", { name: "创建" });
 
       createButton.focus();
@@ -192,8 +232,8 @@ describe("TaskSelect", () => {
     async function openDialog(props: Partial<ComponentProps<typeof TaskSelect>> = {}) {
       const utils = renderSelect(props);
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: "__new__" } });
+      await loaded(select);
+      pickOption(select, "＋ 新建案件…");
       const dialog = await screen.findByRole("dialog");
       return { ...utils, select, dialog };
     }
@@ -207,15 +247,10 @@ describe("TaskSelect", () => {
       expect(within(dialog).getByLabelText("案件名")).toBeInTheDocument();
     });
 
-    it("依頼元 field is backed by a datalist populated from useRequesters", async () => {
+    it("依頼元 field is a free Listbox populated from useRequesters", async () => {
       const { dialog } = await openDialog();
-      const requesterInput = within(dialog).getByLabelText("依頼元") as HTMLInputElement;
-      const listId = requesterInput.getAttribute("list");
-      expect(listId).toBeTruthy();
-      await waitFor(() => {
-        const datalist = document.getElementById(listId!) as HTMLDataListElement;
-        expect(Array.from(datalist.options).map((o) => o.value)).toEqual(["田中", "鈴木"]);
-      });
+      const requesterInput = within(dialog).getByRole("combobox", { name: "依頼元" });
+      await waitFor(() => expect(listLabels(requesterInput)).toEqual(["田中", "鈴木"]));
     });
 
     it("Esc closes the dialog and calls onExit (F5: leaving the dialog leaves task-editing mode)", async () => {
@@ -250,8 +285,8 @@ describe("TaskSelect", () => {
         </QueryClientProvider>,
       );
       const select = await screen.findByRole("combobox", { name: "案件" });
-      await waitFor(() => expect(within(select).getAllByRole("option").length).toBeGreaterThan(1));
-      fireEvent.change(select, { target: { value: "__new__" } });
+      await loaded(select);
+      pickOption(select, "＋ 新建案件…");
       const dialog = await screen.findByRole("dialog");
 
       fireEvent.change(within(dialog).getByLabelText("依頼元"), { target: { value: "山田" } });
@@ -259,7 +294,7 @@ describe("TaskSelect", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
 
       await waitFor(() => expect(onChange).toHaveBeenCalledWith(created.id));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());   // after its exit frames
       expect(requests).toEqual([
         { requester: "山田", title: "新規案件", received_at: "2026-09-22", project: "worklog-web" },
       ]);

@@ -36,7 +36,14 @@
 |------|------|--------|----------|------|
 | BurntSushi/toml | 1.6.0 | MIT | 读 `config.toml` | https://github.com/BurntSushi/toml |
 | golang.org/x/crypto（blake2b） | 0.58.0 | BSD-3-Clause | 会话指纹（判断空闲会话是否需要重新总结） | https://go.googlesource.com/crypto |
-| golang.org/x/sys | 0.49.0（间接） | BSD-3-Clause | x/crypto 的依赖 | https://go.googlesource.com/sys |
+| golang.org/x/sys | 0.49.0（间接） | BSD-3-Clause | x/crypto 和 modernc 的依赖 | https://go.googlesource.com/sys |
+| modernc.org/sqlite | 1.64.0 | BSD-3-Clause（内含的 SQLite 本体为 public domain） | 只读打开 Antigravity CLI 的会话数据库（纯 Go，无 cgo） | https://gitlab.com/cznic/sqlite |
+| modernc.org/libc / mathutil / memory | 1.80.1 / 1.7.1 / 1.12.1（间接） | BSD-3-Clause | modernc.org/sqlite 的运行时 | https://gitlab.com/cznic |
+| dustin/go-humanize | 1.1.0（间接） | MIT | modernc.org/libc 的依赖 | https://github.com/dustin/go-humanize |
+| mattn/go-isatty | 0.0.24（间接） | MIT | 同上 | https://github.com/mattn/go-isatty |
+| ncruces/go-strftime | 1.1.0（间接） | MIT | 同上 | https://github.com/ncruces/go-strftime |
+| remyoudompheng/bigfft | 2023-01-29（间接） | BSD-3-Clause | 同上 | https://github.com/remyoudompheng/bigfft |
+| google/uuid | 1.6.0（间接，仅非 Windows 版） | BSD-3-Clause | 同上 | https://github.com/google/uuid |
 
 ## 3. 开发、测试、构建工具（不随产品分发）
 

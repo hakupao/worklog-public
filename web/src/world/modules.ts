@@ -9,6 +9,7 @@ export const MODULES: { id: string; page: string; labelKey: StrKey }[] = [
   { id: "now.plan", page: "now", labelKey: "mod.now.plan" },
   { id: "now.info", page: "now", labelKey: "mod.now.info" },
   { id: "now.cost", page: "now", labelKey: "mod.now.cost" },
+  { id: "now.uptime", page: "now", labelKey: "mod.now.uptime" },
   { id: "now.dia", page: "now", labelKey: "mod.now.dia" },
   { id: "now.scene", page: "now", labelKey: "mod.now.scene" },
   { id: "now.time", page: "now", labelKey: "mod.now.time" },

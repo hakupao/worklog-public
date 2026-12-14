@@ -17,6 +17,6 @@ export function ListBar({ frac, color, rows = 3 }: { frac: number; color?: strin
   const ref = useCanvas((x, w, h, offX, offY) => {
     if (world === "omote") drawBarOmote(x, frac, barColor(world, color), { w, h }, rows);
     else drawDayBarUra(x, frac, barColor(world, color), { w, h, offX, offY }, rows);
-  }, [frac, color, rows, world]);
+  }, [frac, color, rows, world], undefined, { dataDeps: [frac] });
   return <canvas ref={ref} className="db" aria-hidden="true" />;
 }

@@ -1,7 +1,9 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createQueryClient } from "./api/queries";
+import { reportClientError } from "./diag/report";
 import { subscribeHash } from "./lib/hash";
+import { clearMobileBg, paintMobileBg } from "./m/theme";
 import { isMobileHash, isNarrow, mobileOptedOut, mobileTarget, shouldRedirect } from "./m/route";
 import { isV2Hash, legacyHref, replaceHash } from "./route";
 
@@ -29,6 +31,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
 
   componentDidCatch(error: unknown): void {
     console.error("Unhandled render error", error);
+    reportClientError(error, "boundary");
   }
 
   render(): ReactNode {
@@ -101,6 +104,8 @@ export function App() {
   // v2 page (legacyHref). replace, so Back doesn't loop.
   const legacy = !redirect && !isMobileHash(hash) && !isV2Hash(hash) ? legacyHref(hash) : null;
   useLayoutEffect(() => { if (legacy) replaceHash(legacy); }, [legacy]);
+  const mobile = !redirect && !legacy && isMobileHash(hash);
+  useLayoutEffect(() => { if (!mobile) return; paintMobileBg(); return clearMobileBg; }, [mobile]);   // before the lazy phone chunk lands: no light flash on a dark phone; undone if the hash leaves #/m first
   return (
     <QueryClientProvider client={queryClient}>
       {redirect || legacy ? null : isMobileHash(hash) ? <Root key="m" unauthorized={unauthorized}><MobileApp /></Root> : <Root key="v2" unauthorized={unauthorized}><V2App /></Root>}

@@ -1,6 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { assignMissingBadges } from "../badge/assign";
 import { buildGuardedUpdate, conflictOrNotFound, isUniqueViolation } from "../concurrency";
+import { noteDiagError } from "../diag/middleware";
 import { deriveTask, loadVerdicts } from "../deliverables/derive";
 import { withEffective } from "../effective";
 import type { AppEnv } from "../env";
@@ -9,6 +10,11 @@ import { dropUnchanged, localize, localizeSessions } from "../i18n/store";
 import { translateSoon } from "../i18n/sweep";
 import { jstDate, jstNow } from "../jst";
 import { TaskCreate, TaskIn, TaskPatch, invalid } from "../schemas";
+
+const noIdLeft = (c: Context<AppEnv>) => {
+  noteDiagError(c, "could not allocate id");
+  return c.json({ error: "could not allocate id" }, 500);
+};
 
 export const tasks = new Hono<AppEnv>();
 
@@ -111,10 +117,10 @@ tasks.post("/", async (c) => {
       return c.json(out, 201);
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
-      if (attempt === 1) return c.json({ error: "could not allocate id" }, 500);
+      if (attempt === 1) return noIdLeft(c);
     }
   }
-  return c.json({ error: "could not allocate id" }, 500);
+  return noIdLeft(c);
 });
 
 tasks.patch("/:id", async (c) => {

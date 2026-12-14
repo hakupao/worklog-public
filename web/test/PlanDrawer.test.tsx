@@ -4,8 +4,9 @@ import { ToastHost } from "../src/components/Toast";
 import { PlanPage } from "../src/pages/PlanPage";
 import { J } from "../src/predict/fixtures";
 import { applyWorld } from "../src/world/store";
-import { V2TestProvider } from "./helpers";
+import { listLabels, pickOption, V2TestProvider } from "./helpers";
 import { conflict, plServer } from "./pl-serve";
+import { osReduced, setReducedSource } from "../src/motion/tokens";
 
 const page = (hash: string) => {
   window.location.hash = hash;
@@ -28,7 +29,7 @@ describe("今日安排 drawer", () => {
     page("#/v2/plan?day=D1");
     const d = await dayDrawer();
     await within(d).findByText("worklog 上线验证");
-    expect(d.querySelector(".kind")!.textContent).toBe("今日安排条目 · 10/2");
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("今日安排条目 · 10/2");
     expect(within(d).getByRole("radio", { name: "自动 · 完成" }).getAttribute("aria-checked")).toBe("true");
     expect(within(d).getByText("alpha 改修")).toBeTruthy();
     expect(d.textContent).toContain("AI 判定 依据 1 个会话");
@@ -71,10 +72,10 @@ describe("今日安排 drawer", () => {
   it("案件: the picker leaves out the linked ones; picking links, × unlinks and focus moves on", async () => {
     page("#/v2/plan?day=D2");
     const d = await dayDrawer();
-    const sel = within(d).getByRole("combobox", { name: "案件" }) as HTMLSelectElement;
-    await waitFor(() => expect(sel.options.length).toBeGreaterThan(2));
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["＋ 案件", "T20260901-01 alpha 改修", "＋ 新建案件…"]);
-    fireEvent.change(sel, { target: { value: "T20260901-01" } });
+    const sel = within(d).getByRole("combobox", { name: "案件" });
+    await waitFor(() => expect(listLabels(sel).length).toBeGreaterThan(2));
+    expect(listLabels(sel)).toEqual(["＋ 案件", "T20260901-01 alpha 改修", "＋ 新建案件…"]);
+    pickOption(sel, "T20260901-01 alpha 改修");
     await waitFor(() => expect(within(d).getByText("alpha 改修")).toBeTruthy());
     expect(sent(srv)[0].body!.task_ids).toEqual(["T20260915-01", "T20260920-01", "T20260901-01"]);
     expect(await within(d).findByRole("img", { name: "0915-01" })).toBeTruthy();
@@ -131,7 +132,12 @@ describe("今日安排 drawer", () => {
   it("Esc on the 案件 picker closes the drawer (preflight R11)", async () => {
     page("#/v2/plan?day=D2");
     const d = await dayDrawer();
-    fireEvent.keyDown(within(d).getByRole("combobox", { name: "案件" }), { key: "Escape" });
+    const cb = within(d).getByRole("combobox", { name: "案件" });
+    fireEvent.click(cb);                                                  // an open list: the first Esc shuts only it
+    fireEvent.keyDown(cb, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(window.location.hash).toBe("#/v2/plan?day=D2");
+    fireEvent.keyDown(cb, { key: "Escape" });
     await waitFor(() => expect(window.location.hash).toBe("#/v2/plan"));
   });
 
@@ -212,11 +218,13 @@ describe("今日安排 drawer", () => {
     const { container } = page("#/v2/plan?day=D3");
     const d = await dayDrawer();
     fireEvent.click(within(d).getByRole("button", { name: "删除这条" }));
-    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "取消" }));
-    fireEvent.keyDown(within(d).getByRole("alertdialog"), { key: "Escape" });
-    expect(within(d).getByRole("button", { name: "删除这条" })).toBeTruthy();
+    expect(within(d).queryByRole("alertdialog")).toBeNull();                    // the shared Confirm, above the drawer
+    expect(document.activeElement).toBe(within(screen.getByRole("alertdialog")).getByRole("button", { name: "取消" }));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(document.activeElement).toBe(within(d).getByRole("button", { name: "删除这条" }));
     fireEvent.click(within(d).getByRole("button", { name: "删除这条" }));
-    fireEvent.click(within(d).getByRole("button", { name: "确认删除" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(window.location.hash).toBe("#/v2/plan"));
     await waitFor(() => expect(container.querySelector('.drow[data-id="D3"]')).toBeNull());
     expect(srv.calls.find((c) => c.method === "DELETE")!.url).toMatch(/^\/api\/day-plan-items\/D3\?updated_at=/);
@@ -274,6 +282,30 @@ describe("今日安排 drawer", () => {
   });
 });
 
+describe("plan drawers on the B grammar (overlays Task 4)", () => {
+  it("今日安排: kicker, editable title in the head, ruled rows, delete in the bar", async () => {
+    page("#/v2/plan?day=D1");
+    const d = await dayDrawer();
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("今日安排条目 · 10/2");
+    expect(d.querySelector(".ov-hd .ttl")!.textContent).toContain("worklog 上线验证");
+    expect(within(d.querySelector<HTMLElement>(".ov-hd")!).getByRole("button", { name: /条目内容/ })).toBeTruthy();
+    expect([...d.querySelectorAll(".ov-row .lb")].map((e) => e.textContent)).toEqual(["判定", "案件", "具体要求", "顺序"]);
+    const del = within(d.querySelector<HTMLElement>(".ov-bar")!).getByRole("button", { name: "删除这条" });
+    expect(del.classList.contains("ov-btn") && del.classList.contains("danger")).toBe(true);
+  });
+  it("计划条目: kicker, editable title in the head, ruled rows, 完成 / 放弃 in the bar", async () => {
+    page("#/v2/plan?item=P1");
+    const d = await screen.findByRole("dialog", { name: /计划条目/ });
+    await within(d).findByRole("radiogroup", { name: "档位" });
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("计划条目 · 每日");
+    expect(within(d.querySelector<HTMLElement>(".ov-hd")!).getByRole("button", { name: /条目内容/ })).toBeTruthy();
+    expect([...d.querySelectorAll(".ov-row .lb")].map((e) => e.textContent)).toEqual(["档位", "案件", "截止日", "顺序"]);
+    const bar = d.querySelector<HTMLElement>(".ov-bar")!;
+    expect([...bar.querySelectorAll("button.ov-btn")].map((b) => b.textContent)).toEqual(["完成", "放弃"]);
+    expect(within(bar).getByRole("button", { name: "完成" }).classList.contains("p")).toBe(true);
+  });
+});
+
 describe("计划条目 drawer", () => {
   async function itemDrawer() {
     const d = await screen.findByRole("dialog", { name: /计划条目/ });
@@ -285,7 +317,7 @@ describe("计划条目 drawer", () => {
   it("opens from the address: the horizon, tasks, 截止日, this week's run, the order", async () => {
     page("#/v2/plan?item=P1");
     const d = await itemDrawer();
-    expect(d.querySelector(".kind")!.textContent).toBe("计划条目 · 每日");
+    expect(d.querySelector(".ov-hd .k")!.textContent).toBe("计划条目 · 每日");
     expect(within(d).getByRole("radio", { name: "每日" }).getAttribute("aria-checked")).toBe("true");
     expect(within(d).getByText("alpha 改修")).toBeTruthy();
     expect((within(d).getByLabelText("截止日") as HTMLInputElement).value).toBe("2026-10-09");
@@ -307,7 +339,7 @@ describe("计划条目 drawer", () => {
     page("#/v2/plan?item=P3");
     const d = await itemDrawer();
     fireEvent.click(within(d).getByRole("radio", { name: "近期" }));
-    await waitFor(() => expect(d.querySelector(".kind")!.textContent).toBe("计划条目 · 近期"));
+    await waitFor(() => expect(d.querySelector(".ov-hd .k")!.textContent).toBe("计划条目 · 近期"));
     expect(items().map((c) => c.body!.horizon)).toEqual(["near"]);
     expect(within(d).queryByLabelText("截止日")).toBeNull();          // only daily items have one
   });
@@ -341,6 +373,20 @@ describe("计划条目 drawer", () => {
     await waitFor(() => expect(window.location.hash).toBe("#/v2/plan"));
     await waitFor(() => expect(items()).toHaveLength(1));
     expect(items()[0].body).toMatchObject({ until_date: "2026-10-20" });
+  });
+
+  it("截止日 left half-typed when the drawer goes: nothing saved (overlays Task 8 fix 1)", async () => {
+    page("#/v2/plan?item=P1");
+    const d = await itemDrawer();
+    const f = within(d).getByLabelText("截止日") as HTMLInputElement;
+    f.focus();
+    fireEvent.focus(f);
+    fireEvent.change(f, { target: { value: "2026-10-2" } });      // parses (10-02): the draft holds it
+    fireEvent.change(f, { target: { value: "2026-10-" } });       // then no date
+    act(() => { window.location.hash = "#/v2/plan"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    await waitFor(() => expect(screen.queryByLabelText("截止日")).toBeNull());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(items()).toHaveLength(0);
   });
 
   it("a closed item opens even while the active list is failing (preflight R10)", async () => {
@@ -407,9 +453,9 @@ describe("input polish marks", () => {
     page("#/v2/plan?day=D2");
     const d = await dayDrawer();
     expect(within(d).getAllByRole("button", { name: "已润色" })).toHaveLength(2);
-    // 具体要求 stays ONE grid item of .fields: its textarea and mark share one wrapper that is a direct child
+    // 具体要求 stays ONE value of its row: its textarea and mark share one wrapper, the row value's direct child
     const box = within(d).getByLabelText("具体要求");
-    expect(box.parentElement!.parentElement!.classList.contains("fields")).toBe(true);
+    expect(box.parentElement!.parentElement!.classList.contains("v")).toBe(true);
     expect(box.parentElement!.querySelector(".pm")).not.toBeNull();
   });
   it("今日安排 drawer without meta shows no mark", async () => {
@@ -430,5 +476,47 @@ describe("input polish marks", () => {
     const d2 = await screen.findByRole("dialog", { name: /计划条目/ });
     await within(d2).findByRole("radiogroup", { name: "档位" });
     expect(within(d2).queryByRole("button", { name: "已润色" })).toBeNull();
+  });
+});
+
+describe("a drawer switched to another row while open (motion §9: the content crossfades)", () => {
+  let calls: { el: Element; kf: Keyframe[]; o: KeyframeAnimationOptions }[] = [];
+  beforeEach(() => {
+    calls = [];
+    setReducedSource(() => false);
+    (Element.prototype as unknown as { animate: unknown }).animate = vi.fn(function (this: Element, kf: Keyframe[], o: KeyframeAnimationOptions) {
+      calls.push({ el: this, kf, o });
+      return { finished: new Promise<void>(() => {}), cancel() {} };
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() =>
+      ({ top: 0, left: 800, width: 560, height: 900, bottom: 900, right: 1360, x: 800, y: 0, toJSON() {} }) as DOMRect);
+  });
+  afterEach(() => { delete (Element.prototype as unknown as { animate?: unknown }).animate; setReducedSource(osReduced); });
+  const go = (hash: string) => act(async () => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  it("the same drawer element stays open; the old content leaves a copy fading over quick; the new row's content shows", async () => {
+    page("#/v2/plan?day=D1");
+    const d = await dayDrawer();
+    await within(d).findByText("worklog 上线验证");
+    const shell = document.querySelector<HTMLElement>(".ov-drawer")!;
+    await waitFor(() => expect(shell.dataset.ov).toBe("open"));          // usePresence: enter → open on the next frame
+    calls = [];
+    await go("#/v2/plan?day=D2");
+    await waitFor(() => expect(within(shell).getAllByText("HARBOR2 Mapping").length).toBeGreaterThan(0));
+    expect(document.querySelector(".ov-drawer")).toBe(shell);
+    expect(shell.dataset.ov).toBe("open");
+    const g = [...shell.querySelectorAll<HTMLElement>(":scope > [data-ghost]")];
+    expect(g).toHaveLength(1);
+    expect(g[0].getAttribute("aria-hidden")).toBe("true");
+    expect(g[0].hasAttribute("inert")).toBe(true);
+    expect(g[0].textContent).toContain("worklog 上线验证");
+    expect(calls.find((c) => c.el === g[0])!.o).toMatchObject({ duration: 180 });
+    expect(shell.querySelector(":scope > .ov-dw:not([data-ghost])")!.textContent).toContain("HARBOR2 Mapping");
+  });
+  it("closing is not a swap: no copy", async () => {
+    page("#/v2/plan?day=D1");
+    await dayDrawer();
+    const shell = document.querySelector<HTMLElement>(".ov-drawer")!;
+    await go("#/v2/plan");
+    expect(shell.querySelector("[data-ghost]")).toBeNull();
   });
 });

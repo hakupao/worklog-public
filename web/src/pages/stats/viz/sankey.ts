@@ -53,7 +53,10 @@ export function deriveSankey(prep: Prepared, segs: Seg[]): SankeyFlow {
 
 /** Node names are unique across the layers (ECharts merges equal names): `m:`, `a:`, `t:` + key. */
 export const UNLINKED_NODE = "t:";
-export const agentName = (a: string) => (a === "claude-code" ? "Claude Code" : a === "codex" ? "Codex" : a);
+export const agentName = (a: string) =>
+  a === "claude-code" ? "Claude Code" : a === "codex" ? "Codex" : a === "antigravity" ? "Antigravity" : a;
+/** 里's agent node colours (Claude Code amber); 表 inks every agent alike. */
+const URA_AGENT: Record<string, string> = { codex: "#bfe6ff", antigravity: "#c9b6ff" };
 const tColor = (world: World, t: string) => (world === "omote" ? inkOf(lineColor(t || null)) : lineColor(t || null));
 
 /** The gap between nodes (px): a label's height (12) and one more, so the thinnest task nodes' labels do not touch (P2). */
@@ -72,7 +75,7 @@ export function sankeyOption(world: World, f: SankeyFlow, taskName: (k: string) 
   };
   const data = [
     ...[...f.machines.keys()].map((m) => node(`m:${m}`, om ? "#0f1c2e" : "#ffe2b8")),
-    ...[...f.agents.keys()].map((a) => node(`a:${a}`, om ? "#5b6573" : a === "codex" ? "#bfe6ff" : "#ffad3a")),
+    ...[...f.agents.keys()].map((a) => node(`a:${a}`, om ? "#5b6573" : URA_AGENT[a] ?? "#ffad3a")),
     ...[...f.tasks.keys()].map((t) => node(`t:${t}`, tColor(world, t), { task: t || null })),
   ];
   const links = [

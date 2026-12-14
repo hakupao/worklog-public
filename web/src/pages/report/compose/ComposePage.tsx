@@ -5,18 +5,23 @@ import type { ComposeMode, ComposeRowOut } from "../../../api/types";
 import { InlineEdit } from "../../../components/InlineEdit";
 import { subscribeHash } from "../../../lib/hash";
 import { isValidWeek, reportWeekDates, shiftWeek } from "../../../lib/jst";
+import { activeIntent, swapIntent } from "../../../motion/intent";
+import { SETTLE } from "../../../motion/tokens";
 import { fmtHm } from "../../../i18n/format";
 import { t } from "../../../i18n/t";
 import { LANGS, type Lang } from "../../../prefs/types";
 import { parseV2Route } from "../../../route";
 import { useV2 } from "../../../ui/context";
 import { Led } from "../../../ui/Led";
+import { OvBtn } from "../../../ui/ov/parts";
 import { BADGE_H, TaskBadge } from "../../../ui/TaskBadge";
 import { weekText } from "../../TimelinePage";
 import { downloadPdf } from "../pdf";
 import { composeHref, rpHash } from "../state";
+import { CmpAsk } from "./CmpAsk";
 import { atCap, canSet, groups, moveShown, setMode } from "./list";
 import { GENERATING_RETRY_MS, useCompose } from "./useCompose";
+import { diagIdOf, withDiag } from "../../../diag/report";
 
 const MODES: ComposeMode[] = ["show", "other", "hide"];
 
@@ -59,8 +64,20 @@ export function ComposePage() {
 function Composer({ week, dl, setDl, back }: { week: string; dl: Lang; setDl: (l: Lang) => void; back: string }) {
   const { lang } = useV2();
   const c = useCompose(week, dl);
+  // the swap that brought this composer in (→ 编排页, ◀ ▶): settle cannot see the compose queries, so it ends here once
+  // the preview has landed (a frame later: the boards of that render take it first), or at its short cap
+  const [arrival] = useState(activeIntent);
+  const landed = c.preview !== null;
+  useEffect(() => {
+    if (!landed || !arrival) return;
+    const f = requestAnimationFrame(() => { if (activeIntent() === arrival) arrival.end(); });
+    return () => cancelAnimationFrame(f);
+  }, [landed, arrival]);
   const g = groups(c.rows);
   const [ask, setAsk] = useState<null | "overwrite" | "stale">(null);
+  const lastAsk = useRef(ask);
+  if (ask) lastAsk.current = ask;
+  const shownAsk = ask ?? lastAsk.current;
   const [msg, setMsg] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);       // 409 generating: another tab or click is generating
   const [unavailable, setUnavailable] = useState(false);
@@ -79,17 +96,17 @@ function Composer({ week, dl, setDl, back }: { week: string; dl: Lang; setDl: (l
     const r = await c.generate();
     if (r.ok) return;
     if (r.status === 409 && r.reason === "generating") setLocked(true);
-    else if (r.status === 503) { setUnavailable(true); setMsg(t(lang, "rp.cmp.genNone")); }
+    else if (r.status === 503) { setUnavailable(true); setMsg(withDiag(t(lang, "rp.cmp.genNone"), r.diagId)); }
     else if (r.status === 422) setMsg(t(lang, "rp.cmp.genEmpty"));
-    else if (r.status === 500 && r.reason === "hidden leak") setMsg(t(lang, "rp.cmp.genLeak"));
-    else setMsg(t(lang, "rp.cmp.genFail", { r: r.reason }));
+    else if (r.status === 500 && r.reason === "hidden leak") setMsg(withDiag(t(lang, "rp.cmp.genLeak"), r.diagId));
+    else setMsg(withDiag(t(lang, "rp.cmp.genFail", { r: r.reason }), r.diagId));
   };
   const onGenerate = () => (v?.edited ? setAsk("overwrite") : void runGenerate());
   const runPdf = async () => {
     setAsk(null); setMsg(null); setPdfBusy(true);
     const r = await downloadPdf(week, dl);
     setPdfBusy(false);
-    if (!r.ok) setMsg(r.busy ? (r.busy > 60 ? t(lang, "rp.dl.quota") : t(lang, "rp.dl.wait", { s: r.busy })) : t(lang, "rp.dl.fail"));
+    if (!r.ok) setMsg(withDiag(r.busy ? (r.busy > 60 ? t(lang, "rp.dl.quota") : t(lang, "rp.dl.wait", { s: r.busy })) : t(lang, "rp.dl.fail"), r.diagId));
   };
   const onPdf = () => (v?.text && (v.stale.selection || v.stale.inputs) ? setAsk("stale") : void runPdf());
   const onDrop = (to: number) => (e: DragEvent) => {
@@ -134,11 +151,11 @@ function Composer({ week, dl, setDl, back }: { week: string; dl: Lang; setDl: (l
   return (
     <div className="rp cmp">
       <section className="sec rp-ctl">
-        <a className="key dim" href={back}><Led ui tier={1} fit text={t(lang, "rp.cmp.back")} /></a>
+        <a className="key dim" href={back} onClick={() => swapIntent(0)}><Led ui tier={1} fit text={t(lang, "rp.cmp.back")} /></a>
         <div className="keys" role="group" aria-label={t(lang, "tl.nav")}>
-          <a className="key dim" aria-label={t(lang, "tl.prev")} href={composeHref(shiftWeek(week, -1))}><Led ui tier={2} fit text="◀" /></a>
+          <a className="key dim" aria-label={t(lang, "tl.prev")} href={composeHref(shiftWeek(week, -1))} onClick={() => swapIntent(-1, { capMs: SETTLE.compose })}><Led ui tier={2} fit text="◀" /></a>
           <Led ui size={12} tier={1} fit text={weekText(lang, { bands: days }, week)} />
-          <a className="key dim" aria-label={t(lang, "tl.next")} href={composeHref(shiftWeek(week, 1))}><Led ui tier={2} fit text="▶" /></a>
+          <a className="key dim" aria-label={t(lang, "tl.next")} href={composeHref(shiftWeek(week, 1))} onClick={() => swapIntent(1, { capMs: SETTLE.compose })}><Led ui tier={2} fit text="▶" /></a>
         </div>
         <span className="grow" />
         <div className="keys" role="group" aria-label={t(lang, "rp.dl.lang")}>
@@ -155,23 +172,21 @@ function Composer({ week, dl, setDl, back }: { week: string; dl: Lang; setDl: (l
           <Led ui tier={1} fit text={t(lang, pdfBusy ? "rp.dl.busy" : "rp.dl.pdf")} />
         </button>
       </section>
-      {ask && (
-        <div className="cmp-ask" role="alertdialog">
-          <span>{t(lang, ask === "overwrite" ? "rp.cmp.overwrite" : "rp.cmp.staleDl")}</span>
-          {ask === "overwrite"
-            ? <>
-                <button type="button" className="key pri" onClick={() => void runGenerate()}><Led ui tier={1} fit text={t(lang, "rp.cmp.gen")} /></button>
-                <button type="button" className="key dim" onClick={() => setAsk(null)}><Led ui tier={1} fit text={t(lang, "rp.e.cancel")} /></button>
-              </>
-            : <>
-                <button type="button" className="key pri" disabled={busy || unavailable} onClick={onGenerate}><Led ui tier={1} fit text={t(lang, "rp.cmp.genFirst")} /></button>
-                <button type="button" className="key dim" onClick={() => void runPdf()}><Led ui tier={1} fit text={t(lang, "rp.cmp.dlAnyway")} /></button>
-              </>}
-        </div>
-      )}
+      {/* the exit frames keep the ask they closed on */}
+      <CmpAsk open={!!ask} message={t(lang, shownAsk === "overwrite" ? "rp.cmp.overwrite" : "rp.cmp.staleDl")} onCancel={() => setAsk(null)}
+        actions={shownAsk === "overwrite"
+          ? <>
+              {/* 取消 first: the ask focuses its first cell, and here the other one overwrites the edits */}
+              <OvBtn onClick={() => setAsk(null)}>{t(lang, "rp.e.cancel")}</OvBtn>
+              <OvBtn kind="primary" onClick={() => void runGenerate()}>{t(lang, "rp.cmp.gen")}</OvBtn>
+            </>
+          : <>
+              <OvBtn kind="primary" disabled={busy || unavailable} onClick={onGenerate}>{t(lang, "rp.cmp.genFirst")}</OvBtn>
+              <OvBtn onClick={() => void runPdf()}>{t(lang, "rp.cmp.dlAnyway")}</OvBtn>
+            </>} />
       {!v
         ? (c.error
-          ? <section className="rp-wait" role="alert"><Led ui tier={2} fit text={t(lang, "rp.failed")} /></section>
+          ? <section className="rp-wait" role="alert"><Led ui tier={2} fit text={withDiag(t(lang, "rp.failed"), diagIdOf(c.error))} /></section>
           : <section className="rp-wait" role="status"><Led ui tier={2} fit text={t(lang, "now.loading")} /></section>)
         : (
           <div className="cmp-body">
@@ -184,7 +199,7 @@ function Composer({ week, dl, setDl, back }: { week: string; dl: Lang; setDl: (l
               <div className="cmp-hide">{g.hide.map((r) => row(r, null))}</div>
               {status && <p className="cmp-status" role="status">{status}</p>}
               {c.conflict && <p className="cmp-status" role="status">{t(lang, "rp.cmp.conflict")}</p>}
-              {c.saveFailed && <p className="cmp-status warn" role="alert">{t(lang, "rp.cmp.saveFail")}</p>}
+              {c.saveFailed && <p className="cmp-status warn" role="alert">{withDiag(t(lang, "rp.cmp.saveFail"), c.saveDiagId)}</p>}
               {msg && <p className="cmp-status warn" role="alert">{msg}</p>}
               {v.text && (
                 <div className="cmp-text">

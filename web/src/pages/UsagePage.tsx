@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import usage from "../../../docs/guide/usage.md?raw";
 import { Markdown } from "../lib/markdown";
+import { reduced } from "../motion/tokens";
 import { t } from "../i18n/t";
 import { useV2 } from "../ui/context";
 import { Led } from "../ui/Led";
@@ -22,7 +23,7 @@ export function UsagePage() {
   const jump = (i: number) => {
     const h = doc.current?.querySelectorAll<HTMLElement>("h2")[i];
     if (!h) return;
-    h.scrollIntoView?.({ block: "start" });
+    h.scrollIntoView?.({ block: "start", behavior: reduced() ? "auto" : "smooth" });   // motion §9
     h.tabIndex = -1;                       // focusable from script only: the reader continues from the chapter
     h.focus({ preventScroll: true });
   };
@@ -36,7 +37,7 @@ export function UsagePage() {
         ))}
       </nav>
       <div className="us-main">
-        {lang !== "zh" && <p className="us-note">{t(lang, "us.zhOnly")}</p>}
+        {lang !== "zh" && <p className="us-note" data-lang-fade>{t(lang, "us.zhOnly")}</p>}
         <article ref={doc} className="us-doc" lang="zh-CN">
           <Markdown text={body} page />
         </article>

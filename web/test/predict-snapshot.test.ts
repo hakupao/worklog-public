@@ -16,6 +16,10 @@ describe("buildSnapshot", () => {
     const s = buildSnapshot(input("2026-10-05 09:00"), 10);
     expect(s).toMatchObject({ date: "2026-10-05", week: "2026-W41", reportWeek: "2026-W41", prevWorkday: "2026-10-02", sessions: [], machines: [], running: [] });
   });
+  it("a Sunday is the first day of its week (Sun→Sat), the Sat→Fri report week agreeing here", () => {
+    expect(buildSnapshot(input("2026-10-04 09:00"), 10)).toMatchObject({ date: "2026-10-04", week: "2026-W41", reportWeek: "2026-W41" });
+    expect(buildSnapshot(input("2026-10-25 09:00"), 10)).toMatchObject({ date: "2026-10-25", week: "2026-W44" });
+  });
 
   it("dedupes a session listed under two days, drops hidden ones, nulls links to deleted tasks", () => {
     const a = session("A", "2026-10-01 23:30", "2026-10-02 00:20", { task_id: "T1" });

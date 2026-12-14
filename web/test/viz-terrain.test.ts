@@ -246,6 +246,15 @@ describe("drawTerrainUra / Omote — the relief", () => {
     }
   });
 
+  it("表: the heavy week line falls on Sundays, not every 7th row from the range start", () => {
+    const { ctx, calls } = rec(), z = Array.from({ length: 8 }, () => new Array(NB).fill(0));
+    const dates = Array.from({ length: 8 }, (_, i) => `2026-10-${21 + i}`);   // Wed 10/21 .. Wed 10/28: one Sunday (10/25)
+    const t: Terrain = { dates, raw: z, z, zmax: 1, top: { d: 0, b: 0 }, peaks: [] };
+    drawTerrainOmote(ctx, t, VIEW0, { w: 600, h: TERRAIN_HEIGHT }, () => "11px x");
+    expect(calls.filter((c) => c.op === "stroke" && c.lw === 0.9)).toHaveLength(1);
+    expect(calls.filter((c) => c.op === "stroke" && c.lw === 0.6)).toHaveLength(7);
+  });
+
   it("表: one paper polygon per day, far to near; summits' dates in ink", () => {
     const { ctx, calls } = rec(), t = hump();
     drawTerrainOmote(ctx, t, VIEW0, { w: 600, h: TERRAIN_HEIGHT }, () => "11px x");

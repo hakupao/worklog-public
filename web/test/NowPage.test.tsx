@@ -47,6 +47,15 @@ describe("NowPage", () => {
     await waitFor(() => expect(ink(container)).toContain("今日安排 1/2 完成"));
   });
 
+  it("on Sunday 10/25 the board reads this week W44 and last week W43 (Sun→Sat)", async () => {
+    vi.setSystemTime(new Date(J("2026-10-25 10:00")));
+    serve({ now: 0, machines: [], sessions: [], tasks: [], planItems: [], dayPlan: null, downloads: [] });
+    const { container } = page();
+    await waitFor(() => expect(ink(container)).toContain("没有运行中的会话"));
+    const weeks = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/api/weeks/"));
+    expect(new Set(weeks.map((u) => u.split("/")[3]))).toEqual(new Set(["2026-W44", "2026-W43"]));
+  });
+
   it("renders an empty day without crashing", async () => {
     vi.setSystemTime(new Date(J("2026-10-05 09:00")));
     serve({ now: 0, machines: [], sessions: [], tasks: [], planItems: [], dayPlan: null, downloads: [] });
@@ -97,7 +106,7 @@ describe("NowPage", () => {
     serve(scenarioInput("day"));
     const { container } = page();
     await waitFor(() => expect(container.querySelectorAll(".row.run")).toHaveLength(2));
-    expect(document.body.querySelectorAll(".tip")).toHaveLength(1);
+    expect(document.body.querySelectorAll(".ov-tip-host")).toHaveLength(1);
   });
 
   it("C3a layout: scene + run chart left, the five modules right, the title block below (relayout spec §2.1)", async () => {
@@ -108,7 +117,7 @@ describe("NowPage", () => {
     expect([...top.children].map((e) => e.className)).toEqual(["now-left", "vr", "side"]);
     const mods = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-mod]")].map((e) => e.dataset.mod);
     expect(mods(top.querySelector(".now-left")!)).toEqual(["now.scene", "now.dia"]);
-    expect(mods(top.querySelector(".side")!)).toEqual(["now.run", "now.next", "now.plan", "now.info", "now.cost"]);
+    expect(mods(top.querySelector(".side")!)).toEqual(["now.run", "now.next", "now.plan", "now.info", "now.cost", "now.uptime"]);
     expect(top.nextElementSibling!.getAttribute("data-mod")).toBe("now.time");
     expect(top.classList.contains("solo")).toBe(false);
   });
@@ -128,15 +137,53 @@ describe("NowPage", () => {
     it("the right column collapses too; with both gone only the title block is left", async () => {
       serve(scenarioInput("day"));
       applyWorld("omote");
-      const right = page({ omote: { font: "plex", hide: ["now.run", "now.next", "now.plan", "now.info", "now.cost"] } });
+      const right = page({ omote: { font: "plex", hide: ["now.run", "now.next", "now.plan", "now.info", "now.cost", "now.uptime"] } });
       await waitFor(() => expect(right.container.querySelector('[data-mod="now.dia"]')).not.toBeNull());
       expect(right.container.querySelector(".side")).toBeNull();
       expect(right.container.querySelector(".now-top")!.classList.contains("solo")).toBe(true);
       right.unmount();
-      const all = ["now.scene", "now.dia", "now.run", "now.next", "now.plan", "now.info", "now.cost"];
+      const all = ["now.scene", "now.dia", "now.run", "now.next", "now.plan", "now.info", "now.cost", "now.uptime"];
       const both = page({ omote: { font: "plex", hide: all } });
       await waitFor(() => expect(both.container.querySelector('[data-mod="now.time"]')).not.toBeNull());
       expect(both.container.querySelector(".now-top")).toBeNull();
+    });
+    it("the uptime board (now.uptime, motion r2b 设计 §7): in the side after AI 费用; 表 hides it when the user did, 里 never", async () => {
+      serve(scenarioInput("day"));
+      applyWorld("omote");
+      const shown = page();
+      await waitFor(() => expect(shown.container.querySelectorAll(".row.run")).toHaveLength(2));
+      expect(shown.container.querySelector('.side > [data-mod="now.uptime"] > .now-up')).not.toBeNull();
+      shown.unmount();
+      const hid = page({ omote: { font: "plex", hide: ["now.uptime"] } });
+      await waitFor(() => expect(hid.container.querySelectorAll(".row.run")).toHaveLength(2));
+      expect(hid.container.querySelector('[data-mod="now.uptime"]')).toBeNull();
+      expect(hid.container.querySelector(".now-up")).toBeNull();
+      applyWorld("ura");
+      await waitFor(() => expect(hid.container.querySelector('[data-mod="now.uptime"] > .now-up')).not.toBeNull());
+    });
+    it("only the uptime board left and it has no rows (none yet / none valid): the right column and its divider fold away (O4 review LOW-2)", async () => {
+      serve(scenarioInput("day"));                                       // /api/machines/runs answers machines: no valid rows
+      applyWorld("omote");
+      const { container } = page({ omote: { font: "plex", hide: ["now.run", "now.next", "now.plan", "now.info", "now.cost"] } });
+      await waitFor(() => expect(container.querySelector('[data-mod="now.dia"]')).not.toBeNull());
+      await waitFor(() => expect(container.querySelector<HTMLElement>(".now-up")?.hidden).toBe(true));
+      const SEL = '.now-top:has(>.side>[data-mod="now.uptime"]:only-child>.now-up[hidden][data-empty])';
+      expect(container.querySelector(SEL)).not.toBeNull();               // the selector v2.css folds the column with
+      const css = (await import("node:fs")).readFileSync("src/styles/v2.css", "utf8");
+      expect(css).toContain(`html.v2 ${SEL}{grid-template-columns:minmax(0,1fr)}`);
+      expect(css).toContain(`html.v2 ${SEL}>:is(.side,.vr){display:none}`);
+      applyWorld("ura");                                                 // with other modules in the side it does not match
+      await waitFor(() => expect(container.querySelectorAll(".side [data-mod]").length).toBeGreaterThan(1));
+      expect(container.querySelector(SEL)).toBeNull();
+    });
+    it("the side stays while only the uptime board is left in it", async () => {
+      serve(scenarioInput("day"));
+      applyWorld("omote");
+      const { container } = page({ omote: { font: "plex", hide: ["now.run", "now.next", "now.plan", "now.info", "now.cost"] } });
+      await waitFor(() => expect(container.querySelector('[data-mod="now.dia"]')).not.toBeNull());
+      expect(container.querySelector(".side")).not.toBeNull();
+      expect([...container.querySelectorAll<HTMLElement>(".side [data-mod]")].map((e) => e.dataset.mod)).toEqual(["now.uptime"]);
+      expect(container.querySelector(".now-top")!.classList.contains("solo")).toBe(false);
     });
   });
 });

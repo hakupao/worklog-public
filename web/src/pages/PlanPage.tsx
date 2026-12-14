@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api/client";
 import type { DayStatus, PlanItem } from "../api/types";
 import { isComposingEvent } from "../lib/ime";
+import { useLayoutFlip } from "../motion/flip";
+import { ghostAt } from "../motion/ghost";
+import { swapIn } from "../motion/swap";
+import { DUR } from "../motion/tokens";
+import { swapIntent } from "../motion/intent";
 import type { StrKey } from "../i18n/strings";
 import { glyphOf, t, tn } from "../i18n/t";
 import type { Lang } from "../prefs/types";
@@ -9,6 +14,7 @@ import { addDays, mdOf, weekdayOfDate } from "../predict/time";
 import { useV2 } from "../ui/context";
 import { Led, type LedSeg } from "../ui/Led";
 import { Drawer } from "../ui/Drawer";
+import { Listbox } from "../ui/ov/Listbox";
 import { Mod } from "../ui/Mod";
 import { C, lineColor } from "../ui/palette";
 import { BADGE_H, TaskBadges } from "../ui/TaskBadge";
@@ -24,6 +30,7 @@ import { dayRows, pickable, preview, type AltLine, type DayRow } from "./plan/la
 import { usePl, type PlOpen } from "./plan/state";
 import { usePlanData, type PlanData } from "./plan/usePlanData";
 import { usePlanQueue, usePlanRun } from "./plan/write";
+import { diagIdOf, withDiag } from "../diag/report";
 
 const LAMP: Record<DayStatus, string> = { done: "live", partial: "amber", none: "dim" };
 
@@ -71,7 +78,9 @@ export function PlanPage() {
 }
 
 /** "10/2 周五 · 今天" with ‹ › around it (any day: the server takes every date), and 回到今天 when away from it. */
-function DayHead({ date, isToday, today, go }: { date: string; isToday: boolean; today: string; go: (d: string) => void }) {
+function DayHead({ date, isToday, today, go: goDay }: { date: string; isToday: boolean; today: string; go: (d: string) => void }) {
+  // a swap intent (§8): ‹ › and 回到今天 carry their direction (date strings sort in time order) and fetch the day
+  const go = (d: string) => { swapIntent(Math.sign(d.localeCompare(date)) as -1 | 0 | 1); goDay(d); };
   const { lang } = useV2();
   const label: LedSeg[] = [{ t: `${mdOf(date)} ${t(lang, "pl.dowf", { d: t(lang, `tl.dow.${weekdayOfDate(date)}` as StrKey) })}` }];
   if (isToday) label.push({ t: ` · ${t(lang, "tl.today")}`, color: C.GREEN });
@@ -93,10 +102,12 @@ function DayBody({ date, isToday, data, open, setOpen }: { date: string; isToday
   const { lang } = useV2();
   const { plan } = data;
   const flip = useFlip(open === null && !!plan && plan.items.length > 0);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutFlip(list, [plan]);                                         // §8: ↑↓, adds, deletes
   if (plan === undefined) {
     return (
       <div className="pl-wait">
-        <Led ui tier={2} fit text={t(lang, data.dayError ? "now.error" : "now.loading")} />
+        <Led ui tier={2} fit text={withDiag(t(lang, data.dayError ? "now.error" : "now.loading"), diagIdOf(data.dayError))} />
         {data.dayError !== null && <button type="button" className="key dim" onClick={data.refetchDay}><Led ui tier={1} fit text={t(lang, "tl.retry")} /></button>}
       </div>
     );
@@ -105,7 +116,7 @@ function DayBody({ date, isToday, data, open, setOpen }: { date: string; isToday
   const rows = dayRows(plan, data.band);
   return (
     <>
-      <div role="list" className="drows" aria-label={t(lang, "pl.rows", { d: mdOf(date) })}>
+      <div ref={list} role="list" className="drows" aria-label={t(lang, "pl.rows", { d: mdOf(date) })}>
         {rows.length === 0
           ? <div role="listitem" className="drow empty"><Led ui tier={3} fit text={t(lang, "pl.noItems")} /></div>
           : rows.map((r, i) => <DayRowView key={r.item.id} r={r} i={i} flip={flip} sel={open?.kind === "day" && open.id === r.item.id}
@@ -139,11 +150,11 @@ function DayRowView({ r, i, flip, sel, onOpen }: { r: DayRow; i: number; flip: n
       onClick={onOpen} onKeyDown={key} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <span className="st">
         <span className={`lamp ${LAMP[r.status]}`} />
-        <Led key={r.status} ui tier={none ? 2 : 1} fit color={r.status === "done" ? C.GREEN : C.AMBER} text={t(lang, `pl.s.${r.status}` as StrKey)} />
+        <Led ui tier={none ? 2 : 1} fit color={r.status === "done" ? C.GREEN : C.AMBER} text={t(lang, `pl.s.${r.status}` as StrKey)} />
       </span>
-      <span className="nm"><Led key={none ? "n" : "y"} tier={none ? 2 : 1} clip className="fill" task={k ?? undefined} text={alt ? altSegs(lang, r.alt) : r.item.text} /></span>
+      <span className="nm"><Led tier={none ? 2 : 1} clip className="fill" task={k ?? undefined} text={alt ? altSegs(lang, r.alt) : r.item.text} /></span>
       <span className="nm">{r.taskIds.length ? <TaskBadges ids={r.taskIds} height={BADGE_H.row} dim={none} /> : <Led key="n" tier={2} clip className="fill" text={codeSegs(lang, [])} />}</span>
-      <span className="r"><Led key={r.by ?? "-"} ui tier={r.by ? 1 : 2} fit text={t(lang, `pl.by.${r.by ?? "none"}` as StrKey)} /></span>
+      <span className="r"><Led ui tier={r.by ? 1 : 2} fit text={t(lang, `pl.by.${r.by ?? "none"}` as StrKey)} /></span>
     </div>
   );
 }
@@ -190,8 +201,16 @@ function Adds({ date, pick, itemsFailed }: { date: string; pick: PlanItem[] | nu
   const queue = usePlanQueue();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const addBtn = useRef<HTMLButtonElement>(null), composing = useRef(false);
-  const close = () => { setAdding(false); setDraft(""); requestAnimationFrame(() => addBtn.current?.focus()); };
+  const addBtn = useRef<HTMLButtonElement>(null), composing = useRef(false), box = useRef<HTMLInputElement>(null);
+  // the box takes the key's place in the row (motion §9): it comes in with the swap entrance and leaves as a copy
+  // fading over quick
+  const world = useWorld(), opened = useRef(false);
+  useLayoutEffect(() => {
+    if (adding && opened.current && box.current) swapIn(box.current, world, 0);
+    opened.current = true;
+  }, [adding]); // eslint-disable-line react-hooks/exhaustive-deps -- only on open
+  const fold = () => { ghostAt(box.current, DUR.quick); setAdding(false); };
+  const close = () => { fold(); setDraft(""); requestAnimationFrame(() => addBtn.current?.focus()); };
   const submit = async () => {
     const text = draft.trim();
     if (!text) return;
@@ -203,7 +222,7 @@ function Adds({ date, pick, itemsFailed }: { date: string; pick: PlanItem[] | nu
   return (
     <div className="adds">
       {adding
-        ? <input autoFocus className="pl-in" aria-label={t(lang, "pl.addLabel")} placeholder={t(lang, "pl.addLabel")} value={draft}
+        ? <input ref={box} autoFocus className="pl-in" aria-label={t(lang, "pl.addLabel")} placeholder={t(lang, "pl.addLabel")} value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
             onKeyDown={(e) => {
@@ -214,13 +233,12 @@ function Adds({ date, pick, itemsFailed }: { date: string; pick: PlanItem[] | nu
               e.preventDefault();
               void submit();
             }}
-            onBlur={() => { if (!draft.trim()) setAdding(false); }} />
+            onBlur={() => { if (!draft.trim()) fold(); }} />
         : <button ref={addBtn} type="button" className="key" onClick={() => setAdding(true)}><Led ui tier={1} fit text={t(lang, "pl.add")} /></button>}
-      <select className="pl-pick" aria-label={t(lang, "pl.pick")} title={t(lang, "pl.hint")} value="" disabled={!pick?.length}
-        onChange={(e) => { const id = e.target.value; if (id) void queue(() => api.addDayPlanItem(date, { plan_item_id: id }), { key: `pick:${id}` }); }}>
-        <option value="">{t(lang, !pick ? (itemsFailed ? "pl.itemsFailed" : "pl.itemsLoading") : pick.length ? "pl.pick" : "pl.pickNone")}</option>
-        {(pick ?? []).map((p) => <option key={p.id} value={p.id}>{`${t(lang, `pl.h.${p.horizon}` as StrKey)} · ${p.text}`}</option>)}
-      </select>
+      <Listbox<string> className="pl-pick" label={t(lang, "pl.pick")} title={t(lang, "pl.hint")} value={null} disabled={!pick?.length}
+        placeholder={t(lang, !pick ? (itemsFailed ? "pl.itemsFailed" : "pl.itemsLoading") : pick.length ? "pl.pick" : "pl.pickNone")}
+        options={(pick ?? []).map((p) => ({ value: p.id, label: `${t(lang, `pl.h.${p.horizon}` as StrKey)} · ${p.text}` }))}
+        onChange={(id) => void queue(() => api.addDayPlanItem(date, { plan_item_id: id }), { key: `pick:${id}` })} />
       <span className="grow" />
     </div>
   );

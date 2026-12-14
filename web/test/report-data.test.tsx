@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../src/api/client";
+import { findCell, matrixOf } from "../src/pages/report/matrix";
 import { useReportData } from "../src/pages/report/useReportData";
 import { V2TestProvider } from "./helpers";
 import { dayRow, fail, preview, rpServer } from "./rp-serve";
@@ -36,7 +37,14 @@ describe("useReportData", () => {
     ]);
   });
 
-  it("the timeline is the report week's two ISO weeks, every day kept (the matrix re-places them on 05:00 days)", async () => {
+  it("report week 2026-W44 (Sat 10/24 → Fri 10/30) requests exactly the Sunday-first timelines W43 and W44", async () => {
+    rpServer({ previews: { "2026-W44/weekly": preview("2026-W44") } });
+    renderHook(() => useReportData("2026-W44"), { wrapper });
+    await waitFor(() => expect(urls().filter((u) => u.includes("/timeline"))).toHaveLength(2));
+    expect(urls().filter((u) => u.includes("/timeline")).sort()).toEqual(["/api/weeks/2026-W43/timeline", "/api/weeks/2026-W44/timeline"]);
+  });
+
+  it("the timeline is the report week's two weeks, every day kept (the matrix re-places them on 05:00 days)", async () => {
     rpServer({
       previews: { "2026-W40/weekly": preview("2026-W40") },
       timelines: {
@@ -52,6 +60,36 @@ describe("useReportData", () => {
       "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04",
     ]);
     expect(tl.days.flatMap((d) => d.sessions.map((x) => x.id))).toEqual(["sun", "mon", "sat"]);
+  });
+
+  it("Sunday-first guard: report week 2026-W44 from the real Sun..Sat timelines W43 / W44 keeps all 7 days and the Sat / Sun sessions", async () => {
+    const A = "T20260901-01";
+    rpServer({
+      previews: { "2026-W44/weekly": preview("2026-W44", { days: [
+        dayRow("S:sat", "2026-10-24", "alpha 改修", "土曜作業", 60), dayRow("S:sun", "2026-10-25", "alpha 改修", "日曜作業", 30),
+      ] }) },
+      timelines: {
+        // what the server now serves: W43 = Sun 10/18 .. Sat 10/24, W44 = Sun 10/25 .. Sat 10/31
+        "2026-W43": weekTl("2026-W43", "2026-10-18", [session("sat", "2026-10-24 10:00", "2026-10-24 11:00", { task_id: A })]),
+        "2026-W44": weekTl("2026-W44", "2026-10-25", [session("sun", "2026-10-25 10:00", "2026-10-25 10:30", { task_id: A })]),
+      },
+    });
+    const { result } = renderHook(() => useReportData("2026-W44"), { wrapper });
+    await waitFor(() => expect(result.current.timeline?.week).toBe("2026-W44"));
+    await waitFor(() => expect(result.current.tasks).toHaveLength(2));
+    const tl = result.current.timeline!;
+    expect(tl.days.map((d) => d.date)).toEqual([
+      "2026-10-18", "2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24",
+      "2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31",
+    ]);
+    const m = matrixOf(result.current.preview!, tl, result.current.tasks, "2026-10-27")!;
+    expect(m.pending).toBe(false);
+    expect(m.columns.map((c) => c.date)).toEqual(["2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30"]);
+    expect(findCell(m, A, "2026-10-24")!.entries.map((e) => [e.rowKey, e.source?.id, e.minutes])).toEqual([["S:sat", "sat", 60]]);
+    expect(findCell(m, A, "2026-10-25")!.entries.map((e) => [e.rowKey, e.source?.id, e.minutes])).toEqual([["S:sun", "sun", 30]]);
+    expect(findCell(m, A, "2026-10-24")!.sources.map((x) => x.id)).toEqual(["sat"]);
+    expect(findCell(m, A, "2026-10-25")!.sources.map((x) => x.id)).toEqual(["sun"]);
+    expect(m.dayTotals).toEqual([60, 30, 0, 0, 0, 0, 0]);
   });
 
   it("another week keeps the previous preview on screen (stale, updating) until the new one lands", async () => {
